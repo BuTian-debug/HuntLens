@@ -7,6 +7,8 @@ const $ = (id) => document.getElementById(id);
 const SENSITIVE_KEYS = ['idKeys', 'credentials', 'phones', 'emails', 'idcards', 'jwts', 'companies'];
 const RESOURCE_KEYS = ['jsFiles', 'docFiles', 'moduleFiles', 'imageFiles'];
 const API_KEYS = ['apis', 'urls', 'domains', 'ips'];
+// 哪些日志算「真降级」（要亮角标）；JS 404 / favicon 抓不到 这类常规信息不算
+const WARN_LOG_RE = /截断|预算|超时|过大|没存进|抓取失败/;
 
 const GROUP_LABELS = {
   apis: '接口',
@@ -236,10 +238,12 @@ function renderSummary() {
   if (!state.result) { box.textContent = '还没有扫描结果'; return; }
   const c = counts();
   box.textContent = `接口 ${c.apis} · 敏感 ${c.sensitive} · 指纹 ${c.fingerprints} · 资源 ${c.resources}`;
-  // 有降级日志（截断 / 超预算 / 抓取失败）就露个角标，别静默少数据
+  // 有降级日志（截断 / 超预算 / 抓取失败）就露个角标，别静默少数据；
+  // 只对「真降级」报警，404 这类常规信息不点亮角标（否则天天亮，信号就废了）
   const logs = state.result.logs ?? [];
-  if (logs.length) {
-    const hint = el('span', 'logs-hint', ` · ⚠ ${logs.length} 条提示`);
+  const warnCount = logs.filter((l) => WARN_LOG_RE.test(l)).length;
+  if (warnCount) {
+    const hint = el('span', 'logs-hint', ` · ⚠ ${warnCount} 条提示`);
     hint.title = logs.join('\n');
     hint.style.cursor = 'pointer';
     hint.addEventListener('click', () => toast(logs.join('｜').slice(0, 260)));

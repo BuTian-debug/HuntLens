@@ -67,8 +67,14 @@ async function getSettings() {
 /** 超时用 AbortController 掐断：fetch 只等到响应头，body 读取也得在超时内 */
 function abortAfter(ms) {
   const ac = new AbortController();
-  const timer = setTimeout(() => ac.abort(), ms);
+  // 显式带 reason：超时统一是 AbortError，调用方好区分「超时」和「被 CORS 拦」
+  const timer = setTimeout(() => ac.abort(new DOMException('timeout', 'AbortError')), ms);
   return { ac, clear: () => clearTimeout(timer) };
+}
+
+/** 是不是超时（AbortError）而不是权限/网络问题 */
+function isTimeoutError(e) {
+  return e?.name === 'AbortError' || /abort|timeout/i.test(String(e?.message ?? ''));
 }
 
 /** 流式读 body，超过 maxBytes 立刻取消（chunked 没有 content-length，不能等读完再判） */
@@ -308,7 +314,7 @@ async function fetchJsTexts(urls, maxBytes, logs, deadline) {
         texts.push({ url, text: new TextDecoder('utf-8').decode(r.buf) });
       } catch (e) {
         // 超时不算「没权限」：只是慢，别把这类 origin 塞进未授权列表反复催授权
-        const timedOut = e?.name === 'AbortError' || /abort/i.test(String(e?.message ?? ''));
+        const timedOut = isTimeoutError(e);
         if (!timedOut) {
           const o = originOf(url);
           if (o) failedOrigins.add(o);
@@ -383,6 +389,8 @@ async function runScan(tabId, isStale = null) {
   try {
     tab = await chrome.tabs.get(tabId);
   } catch {
+    // 别把 scanning 留在 storage.session 里（tabId 可能被 onRemoved 漏掉）
+    await setState(tabId, { status: 'error', error: '标签页不存在', url: '' });
     return { ok: false, error: '标签页不存在' };
   }
   const pageUrl = tab.url || tab.pendingUrl || '';
