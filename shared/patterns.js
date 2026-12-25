@@ -112,6 +112,35 @@ export const CHINESE_BLACKLIST = new Set([
   '卸载', '常见', '依赖', '进行', '测试', '作弊', ' ',
 ]);
 
+// ---------- CMS 关键词质量分级（GodEyes 数据里有一堆 body / js/app / "Powered by" 这类通用词） ----------
+
+/** 通用噪声关键词（小写比较）：命中也不算强指纹 */
+const WEAK_KEYWORD_SET = new Set([
+  'body', 'html', 'head', 'script', 'style', 'div', 'span', 'input', 'meta', 'title',
+  'class', 'iframe', 'powered by', 'js/app', 'js/app.', '/js/app', 'apps', 'host', 'url',
+  'user', 'admin', 'login', 'index', 'home', 'main', 'test', 'error', 'success', 'system',
+  'welcome', 'default', 'public', 'static', 'images', 'image', 'content', 'common',
+  'module', 'app.js', 'main.js', 'index.js', 'bootstrap',
+]);
+
+/**
+ * 这个 CMS 关键词是不是「弱」的（短、通用、HTML 属性碎片）
+ * @param {string} kw
+ */
+export function isWeakCmsKeyword(kw) {
+  const k = String(kw ?? '').trim();
+  if (k.length < 2) return true;
+  const ascii = /^[\x20-\x7e]+$/.test(k);
+  if (!ascii) return false; // 中文关键词两个字符就够（宝塔、用友…）
+  const lower = k.toLowerCase();
+  if (WEAK_KEYWORD_SET.has(lower)) return true;
+  if (lower.length < 5) return true;              // 短 ASCII 词基本都是噪声
+  if (/^[<>=/"'.,;:()[\]{}\s-]/.test(k)) return true; // 以符号开头
+  if (/["'=]/.test(k)) return true;               // HTML 属性碎片 name="generator"
+  if (/\s/.test(k) && lower.length < 12) return true; // 短的多词短语 Powered by
+  return false;
+}
+
 /** 公共 JS 库：按文件名跳过（照抄 GodEyes API.SKIP_JS_PATTERNS） */
 export const SKIP_JS_PATTERNS = [
   /^jquery([.-]?\d*\.?\d*\.?\d*)?(?:[.-]cookie)?(?:[.-]fancybox)?(?:[.-]validate)?(?:[.-]artDialog)?(?:[.-]blockui)?(?:[.-]pack)?(?:[.-]base64)?(?:[.-]md5)?(?:[.-]min)?\.js$/i,

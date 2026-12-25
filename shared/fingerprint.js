@@ -1,4 +1,5 @@
 // 指纹匹配：GodEyes CMS 指纹（keyword）+ Wappalyzer 技术栈
+import { isWeakCmsKeyword } from './patterns.js';
 
 /** 把 tech.headers / meta 的 key 统一小写 */
 function lowerKeys(obj) {
@@ -109,37 +110,49 @@ export function matchCms(entries, ctx = {}, index = undefined) {
   if (html) scanAhoCorasick(idx.bodyAc, html, hitIdx);
 
   const hits = new Map();
-  const take = (i) => {
+
+  /** 这个条目是否命中：命中的关键词是强还是弱；一个都没命中返回 null */
+  const judge = (e, haystack, loc) => {
+    let weakKeyword = null;
+    for (const kw of asArray(e.keyword)) {
+      if (!kw) continue;
+      const needle = loc === 'header' ? String(kw).toLowerCase() : String(kw);
+      if (!haystack.includes(needle)) continue;
+      if (!isWeakCmsKeyword(needle)) return { weak: false, keyword: needle };
+      if (weakKeyword === null) weakKeyword = needle;
+    }
+    return weakKeyword === null ? null : { weak: true, keyword: weakKeyword };
+  };
+
+  const take = (i, haystack, loc) => {
     const e = list[i];
-    if (!e || hits.has(e.cms)) return;
+    if (!e) return;
+    const prev = hits.get(e.cms);
+    if (prev && !prev.weak) return; // 已经有强命中，不再改
+    const judged = judge(e, haystack, loc);
+    if (!judged) return;
     hits.set(e.cms, {
       name: e.cms,
       type: e.type ?? '其他',
       source: 'godeyes',
       matchedBy: `${e.method}:${e.location ?? 'body'}`,
+      weak: judged.weak,
+      keyword: judged.keyword,
     });
   };
 
-  // 先按原始顺序落 body 命中（保证「第一个命中的条目赢」）
+  // 先按原始顺序落 body 命中
   const ordered = [...hitIdx].sort((a, b) => a - b);
-  for (const i of ordered) take(i);
+  for (const i of ordered) take(i, html, 'body');
 
   // title / header：关键词少、haystack 小，直接 includes
   for (let i = 0; i < list.length; i++) {
     const e = list[i];
     const loc = e.location ?? 'body';
     if (loc === 'body') continue;
-    if (hits.has(e.cms)) continue;
     const haystack = loc === 'title' ? title : loc === 'header' ? headerText : '';
     if (!haystack) continue;
-    for (const kw of asArray(e.keyword)) {
-      if (!kw) continue;
-      const needle = loc === 'header' ? String(kw).toLowerCase() : String(kw);
-      if (haystack.includes(needle)) {
-        take(i);
-        break;
-      }
-    }
+    take(i, haystack, loc);
   }
 
   return [...hits.values()];
