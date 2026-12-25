@@ -8,11 +8,11 @@
 
 **Tech Stack:** 原生 JS（ES modules）+ Chrome/Edge MV3 + Node 22 `node --test`；零构建、零运行时依赖。
 
-**Spec:** `D:\ctf\插件\HuntLens\docs\2026-12-25-huntlens-design.md`
+**Spec:** `HuntLens/docs\2026-12-25-huntlens-design.md`
 
 ## Global Constraints
 
-- 项目根：`D:\ctf\插件\HuntLens\`；Node v22.13.1（`node --test` 直接跑 ESM 测试）；`package.json` 写 `"type": "module"`
+- 项目根：`HuntLens/`；Node v22.13.1（`node --test` 直接跑 ESM 测试）；`package.json` 写 `"type": "module"`
 - 纯原生 JS/HTML/CSS，**不装任何 npm 依赖**（没有 `dependencies` / `devDependencies`）
 - `manifest.json` 里**禁止**出现 `content_scripts`；`host_permissions` 必须为空数组或不存在；`optional_host_permissions` 恰好 `["*://*/*"]`
 - `permissions` 恰好 `["activeTab","scripting","storage","cookies"]`（少一个不行，多一个违规）
@@ -20,8 +20,8 @@
 - 扫描限额（常量写在各处）：≤30 个 JS；单 JS ≤2MB；并发 ≤4；单请求超时 5s；scanner 回传 HTML ≤5,000,000 字符
 - 注释用中文，标识符用英文
 - 数据源只读，不许改：
-  - `D:\ctf\插件\GodEyes-V0.2.0\finger.json`（13839 条）
-  - `D:\ctf\webtool\ApolloScanner-master\Assets\wappalyzer\data\technologies.json`（1422 个技术）
+  - `<GodEyes>/finger.json`（13839 条）
+  - `<ApolloScanner>/Assets/wappalyzer/data/technologies.json`（1422 个技术）
 - 每个 Task 末尾 `git commit`（仓库在 Task 1 里 `git init`）
 - 测试命令统一 `node --test tests/`（或 `node --test tests/<file>.test.mjs`）
 
@@ -149,7 +149,7 @@ Expected: 全部 6 个 test PASS
 - [ ] **Step 5: `git init` 并提交**
 
 ```bash
-cd D:\ctf\插件\HuntLens
+cd HuntLens
 git init
 git add -A
 git commit -m "chore: HuntLens skeleton with manifest contract tests"
@@ -157,7 +157,7 @@ git commit -m "chore: HuntLens skeleton with manifest contract tests"
 
 - [ ] **Step 6: 手动加载验证（Edge）**
 
-`edge://extensions` → 开发者模式 → 加载解压缩的扩展 → 选 `D:\ctf\插件\HuntLens` → 确认无红色报错，扩展图标在工具栏出现。
+`edge://extensions` → 开发者模式 → 加载解压缩的扩展 → 选 `HuntLens` → 确认无红色报错，扩展图标在工具栏出现。
 
 ---
 
@@ -373,7 +373,7 @@ Expected: FAIL（`Cannot find module ... shared/classify.js`）
 - [ ] **Step 3: 实现 `shared/patterns.js` 与 `shared/classify.js`**
 
 参考来源（压缩代码，只用来抄规则，别整段搬）：
-- `D:\ctf\插件\GodEyes-V0.2.0\content.js` 里的 `SCANNER_CONFIG`（正则）、`SCANNER_FILTER`（过滤/黑名单）、`SKIP_JS_PATTERNS`、`DOMAIN_BLACKLIST`、`SHORT_VALUES`/`MEDIUM_VALUES`/`LONG_VALUES`/`KEY_BLACKLIST`、`CHINESE_BLACKLIST`
+- `<GodEyes>/content.js` 里的 `SCANNER_CONFIG`（正则）、`SCANNER_FILTER`（过滤/黑名单）、`SKIP_JS_PATTERNS`、`DOMAIN_BLACKLIST`、`SHORT_VALUES`/`MEDIUM_VALUES`/`LONG_VALUES`/`KEY_BLACKLIST`、`CHINESE_BLACKLIST`
 
 规则要求（可自选实现细节，但必须让上面测试通过）：
 - `apis`：引号里的 `/xxx/yyy` 路径（长度 > 4，非纯数字/符号、非文件扩展名结束）
@@ -904,7 +904,7 @@ git commit -m "feat: popup UI with state machine, export, settings, per-origin J
 
 - [ ] **Step 1: 写 `README.md`**
 
-内容：一句话介绍、怎么加载（`edge://extensions` → 开发者模式 → 加载解压缩的扩展 → 选 `D:\ctf\插件\HuntLens`）、怎么用（点图标 / `Alt+Shift+S`）、设置项说明、数据来源（GodEyes finger.json / Wappalyzer technologies.json）、性能说明（不点不注入）。
+内容：一句话介绍、怎么加载（`edge://extensions` → 开发者模式 → 加载解压缩的扩展 → 选 `HuntLens`）、怎么用（点图标 / `Alt+Shift+S`）、设置项说明、数据来源（GodEyes finger.json / Wappalyzer technologies.json）、性能说明（不点不注入）。
 
 - [ ] **Step 2: 跑全部测试**
 

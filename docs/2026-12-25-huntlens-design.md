@@ -9,7 +9,7 @@
 
 | 来源 | 借鉴的能力 |
 |---|---|
-| GodEyes（D:\ctf\插件\GodEyes-V0.2.0） | 「信息搜集」20 类结果（apis / absoluteApis / domains / ips / phones / emails / idcards / jwts / credentials / idKeys / urls / companies / cookie 名 / 各类文件），以及 CMS 指纹（finger.json：12,098 个 CMS，13,259 条 keyword + 580 条 faviconhash） |
+| GodEyes | 「信息搜集」20 类结果（apis / absoluteApis / domains / ips / phones / emails / idcards / jwts / credentials / idKeys / urls / companies / cookie 名 / 各类文件），以及 CMS 指纹（finger.json：12,098 个 CMS，13,259 条 keyword + 580 条 faviconhash） |
 | Wappalyzer | 技术栈指纹（technologies.json：1,422 个技术，按 headers / cookies / html / js / scripts / meta / url 等维度匹配，categories 分类） |
 | FindSomething | 页面 HTML/JS 被动提取接口 URL、IP、域名、手机号、邮箱、证件号、密钥凭证 |
 
@@ -41,9 +41,9 @@
 
 - **MV3**，Chrome / Edge 通用；纯原生 JS/HTML/CSS，**零构建、零 npm 运行时依赖**
 - 数据来自本机已有文件：
-  - `D:\ctf\插件\GodEyes-V0.2.0\finger.json`（3.1MB）
-  - `D:\ctf\webtool\ApolloScanner-master\Assets\wappalyzer\data\technologies.json`（486KB）
-- 目录：`D:\ctf\插件\HuntLens\`（工作名，可改）
+  - `<GodEyes>/finger.json`（3.1MB）
+  - `<ApolloScanner>/Assets/wappalyzer/data/technologies.json`（486KB）
+- 目录：`HuntLens/`（工作名，可改）
 - 单文件不超过约 500，代码注释中文、标识符英文（用户偏好）
 
 ## 4. 方案（已选）
@@ -59,7 +59,7 @@
 ### 5.1 目录结构
 
 ```
-D:\ctf\插件\HuntLens\
+HuntLens/
   manifest.json
   background/
     service-worker.js        # 消息路由、按需注入、抓取、指纹匹配
@@ -218,7 +218,7 @@ popup 打开（无结果/URL 变了）/ 点「重新扫描」/ 快捷键
 
 ## 7. 验收标准
 
-1. `chrome://extensions` 加载 `D:\ctf\插件\HuntLens` 无报错
+1. `chrome://extensions` 加载 `HuntLens` 无报错
 2. 打开任意一个 SRC 目标站，点图标 → 结果出来，至少 apis / jsFiles / 指纹 各有一组结果
 3. 打开 `edge://extensions` 的「任务管理器」验证：不点扩展时没有 content script / 它自己的进程闲置
 4. 扫完一个典型页面（如 gamekee 那篇 572 张图的攻略）：**popup 出结果不超过 5 秒**，页面不卡

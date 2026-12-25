@@ -16,9 +16,10 @@
 
 ## 安装
 
-1. 打开 `edge://extensions`（Chrome 是 `chrome://extensions`）
-2. 打开右上角「开发人员模式」
-3. 点「加载解压缩的扩展」→ 选 `D:\ctf\插件\HuntLens`
+1. `git clone` 本仓库（或下载 Releases / ZIP 解压）到本地任意目录
+2. 打开 `edge://extensions`（Chrome 是 `chrome://extensions`）
+3. 打开右上角「开发人员模式」
+4. 点「加载解压缩的扩展」→ 选刚才那个 **HuntLens 目录**（里面有 `manifest.json` 的那一层）
 
 ## 使用
 
@@ -50,12 +51,19 @@
 - 响应头那一步是重发一次页面 GET：走 `force-cache`，拿到头立刻掐掉 body
 - 实测（Node 代理验收，`scripts/check-real-page.mjs`）：238KB 页面全流程匹配耗时 ~340ms（不含建索引）
 
-## 数据来源
+## 数据来源与致谢
 
-- `data/finger-cms.json`：由 `D:\ctf\插件\GodEyes-V0.2.0\finger.json` 精简而来（13,839 条：keyword 13,259 + faviconhash 580；`scripts/build-data.mjs` 生成）
-- `data/technologies.json`：由 `D:\ctf\webtool\ApolloScanner-master\Assets\wappalyzer\data\technologies.json` 精简而来（1,422 个技术）
+| 数据 | 上游 | 本仓库产物 |
+|------|------|-----------|
+| CMS 指纹（12,098 个 CMS / 13,259 条 keyword + 580 条 faviconhash） | GodEyes 的 `finger.json` | `data/finger-cms.json`（13,839 条） |
+| 技术栈指纹（1,422 个技术） | Wappalyzer 的 `technologies.json`（经 ApolloScanner 仓库分发） | `data/technologies.json` |
+| 提取正则 / 黑名单 | GodEyes 的 `content.js`（`SCANNER_CONFIG` 等） | `shared/patterns.js` |
 
-GodEyes 指纹库里有一批通用关键词（`js/app`、`body`、`Welcome`、`login`…），命中不代表真是那个 CMS。这类命中会被标成 **弱命中**，默认折叠在「指纹」页底部，不混进正式指纹。
+`scripts/build-data.mjs` 是从上面两个上游文件精简出 `data/*.json` 的脚本，**源文件不在本仓库**，重新生成时按自己机器上的路径改脚本顶部的常量即可。
+
+指纹库里有一批通用关键词（`js/app`、`Welcome`、`login`…），命中不代表真是那个 CMS。这类命中会被标成 **弱命中**，默认折叠在「指纹」页底部，不混进正式指纹。
+
+指纹数据的版权归上游项目所有，本仓库仅做精简打包以便离线使用；如上游作者有异议，会立刻移除对应数据文件。
 
 favicon hash 用 fofa 口径（`mmh3(base64 每 76 字符换行 + 结尾换行)`），已用 Python `mmh3.hash(base64.encodebytes(...))` 对过值，弹窗里直接给 `icon_hash` 能用的数字。
 
@@ -87,3 +95,7 @@ scripts/                  数据构建、基准、冒烟、真站验收
 tests/                    node:test 单测
 docs/                     设计文档与实现计划
 ```
+
+## 许可证
+
+代码以 [MIT](LICENSE) 许可发布；`data/*.json` 里的指纹数据版权归上游项目所有（见「数据来源与致谢」）。
