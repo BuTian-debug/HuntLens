@@ -592,6 +592,9 @@ function bindEvents() {
   });
 }
 
+// 方便在 popup 的 DevTools 里手测：__hlPopup.state / __hlPopup.renderAll()
+globalThis.__hlPopup = { state, renderAll };
+
 init().catch((e) => {
   try {
     $('summary').textContent = `初始化失败：${e?.message ?? e}`;
