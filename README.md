@@ -16,7 +16,7 @@
 
 ## 安装
 
-1. `git clone` 本仓库（或下载 Releases / ZIP 解压）到本地任意目录
+1. 下载 [最新 Release](https://github.com/BuTian-debug/HuntLens/releases/latest) 的 zip 解压（或 `git clone` 本仓库）到本地任意目录
 2. 打开 `edge://extensions`（Chrome 是 `chrome://extensions`）
 3. 打开右上角「开发人员模式」
 4. 点「加载解压缩的扩展」→ 选刚才那个 **HuntLens 目录**（里面有 `manifest.json` 的那一层）
