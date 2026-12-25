@@ -6,6 +6,18 @@
 
 点一下扩展图标才注入扫描，**不点不花任何性能**：没有 `content_scripts`，没有 `host_permissions`，没有常驻后台监听。
 
+## 截图
+
+**「路由」页**：运行时读 Vue 路由表（示例是 Vue 3 站点，235 条路由，每条带 name 与 `vue3` 来源徽标）
+
+![路由页](docs/shot-routes.png)
+
+**「接口」页 + 未授权探测**：本地演示站点了「未授权探测」后命中 5 处，右侧是响应体里的命中片段
+
+![未授权探测](docs/shot-unauth.png)
+
+> 都是 560px 宽的真实 popup 界面（Edge headless 加载扩展后渲染，数据来自真实扫描）。
+
 ## 它做什么
 
 一次点击，拿到当前页面的：
@@ -105,7 +117,7 @@ icons/                    扩展图标（16/32/48/128 PNG，icon.svg / icon-16.s
 data/                     精简后的指纹数据（随扩展打包）
 scripts/                  数据构建、基准、冒烟、真站验收
 tests/                    node:test 单测
-docs/                     设计文档与实现计划
+docs/                     设计文档与实现计划、README 横幅与 popup 截图
 ```
 
 ## 许可证
