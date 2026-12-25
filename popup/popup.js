@@ -52,12 +52,14 @@ function send(message) {
 }
 
 let toastTimer = 0;
-function toast(text) {
+function toast(text, ms) {
   const box = $('toast');
-  box.textContent = text;
+  const s = String(text ?? '');
+  box.textContent = s;
   box.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { box.hidden = true; }, 1200);
+  const wait = ms ?? Math.min(4500, Math.max(1200, s.length * 35));
+  toastTimer = setTimeout(() => { box.hidden = true; }, wait);
 }
 
 async function copyText(text) {
@@ -298,6 +300,7 @@ function renderAll() {
 function copyAllButton(getText) {
   const btn = el('button', '', '复制全部');
   btn.addEventListener('click', (e) => {
+    e.preventDefault(); // 避免在 <summary> 里顺手把 <details> 展开/收起
     e.stopPropagation();
     copyText(getText());
   });
@@ -320,7 +323,9 @@ function groupBlock(key, items, opts = {}) {
   const copyAll = copyAllButton(() => items.map((f) => f.value).join('\n'));
 
   const body = el('div', 'group-body');
-  for (const it of items) body.append(rowFor(it));
+  const frag = document.createDocumentFragment();
+  for (const it of items) frag.append(rowFor(it));
+  body.append(frag);
 
   if (opts.collapsed) {
     const wrap = el('details', 'group');
@@ -595,6 +600,12 @@ function exportAs(kind) {
       scannedAt: state.result.scannedAt,
       categories: state.result.categories,
       fingerprints: state.result.fingerprints,
+      weakCms: state.result.weakCms,
+      faviconHash: state.result.faviconHash,
+      headers: state.result.headers,
+      cookieNames: state.result.cookieNames,
+      frames: state.result.frames,
+      unauthorizedJs: state.result.unauthorizedJs,
     };
     download(`${base}.json`, JSON.stringify(payload, null, 2), 'application/json');
   } else {

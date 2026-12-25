@@ -53,10 +53,22 @@ function loadData() {
   return dataPromise;
 }
 
+function numSetting(v, def, min = 0) {
+  if (v === undefined || v === null || v === '') return def;
+  const n = Number(v);
+  if (!Number.isFinite(n)) return def;
+  return n < min ? min : n;
+}
+
 async function getSettings() {
   try {
-    const stored = await chrome.storage.local.get('hl_settings');
-    return { ...DEFAULT_SETTINGS, ...(stored.hl_settings ?? {}) };
+    const stored = (await chrome.storage.local.get('hl_settings')).hl_settings ?? {};
+    return {
+      maxJs: numSetting(stored.maxJs, DEFAULT_SETTINGS.maxJs, 0),
+      maxJsBytes: numSetting(stored.maxJsBytes, DEFAULT_SETTINGS.maxJsBytes, 1),
+      deep: Boolean(stored.deep),
+      blacklist: Array.isArray(stored.blacklist) ? stored.blacklist : DEFAULT_SETTINGS.blacklist,
+    };
   } catch {
     return { ...DEFAULT_SETTINGS };
   }
@@ -111,8 +123,13 @@ async function readBodyCapped(res, maxBytes) {
  * GET + 读 body，**总耗时**（含读 body）不超过 ms；超了直接 abort
  * @returns {Promise<{res?:Response, buf?:Uint8Array, over?:number}>}
  */
-async function fetchBytes(url, init, ms = FETCH_TIMEOUT, maxBytes = Infinity) {
+async function fetchBytes(url, init, ms = FETCH_TIMEOUT, maxBytes = Infinity, parentSignal = null) {
   const { ac, clear } = abortAfter(ms);
+  const onParentAbort = () => ac.abort(parentSignal?.reason ?? new DOMException('aborted', 'AbortError'));
+  if (parentSignal) {
+    if (parentSignal.aborted) onParentAbort();
+    else parentSignal.addEventListener('abort', onParentAbort, { once: true });
+  }
   try {
     const res = await fetch(url, { ...init, signal: ac.signal });
     if (!res.ok) {
@@ -131,6 +148,7 @@ async function fetchBytes(url, init, ms = FETCH_TIMEOUT, maxBytes = Infinity) {
     const { buf, over } = await readBodyCapped(res, maxBytes);
     return over ? { res, over } : { res, buf };
   } finally {
+    if (parentSignal) parentSignal.removeEventListener('abort', onParentAbort);
     clear();
   }
 }
@@ -268,8 +286,9 @@ async function fetchFaviconHash(iconUrls, pageUrl, logs) {
     if (!candidates.includes(fallback)) candidates.push(fallback);
   } catch { /* 忽略 */ }
 
+  const raceAc = new AbortController();
   const one = async (url) => {
-    const r = await fetchBytes(url, { credentials: 'omit' }, FETCH_TIMEOUT, FAVICON_MAX_BYTES);
+    const r = await fetchBytes(url, { credentials: 'omit' }, FETCH_TIMEOUT, FAVICON_MAX_BYTES, raceAc.signal);
     if (!r.res?.ok || !r.buf || !r.buf.byteLength) throw new Error('skip');
     return { hash: faviconHash(r.buf), url };
   };
@@ -283,22 +302,24 @@ async function fetchFaviconHash(iconUrls, pageUrl, logs) {
   } catch {
     logs.push('favicon 抓不到，跳过 favicon hash 匹配');
     return null;
+  } finally {
+    raceAc.abort(); // 胜出后立刻取消其余候选请求，别悬空到超时
   }
 }
 
 /** 并发抓 JS 文本（≤4 并发、单请求 5s 超时含读 body、单文件 ≤ maxBytes、受本轮 deadline 约束） */
 async function fetchJsTexts(urls, maxBytes, logs, deadline) {
-  const queue = [...urls];
   const texts = [];
   const failedOrigins = new Set();
+  let next = 0;
   let overBudget = false;
   const worker = async () => {
-    while (queue.length) {
+    while (next < urls.length) {
       if (deadline && Date.now() > deadline) {
         overBudget = true;
         return;
       }
-      const url = queue.shift();
+      const url = urls[next++];
       try {
         const r = await fetchBytes(url, { credentials: 'omit' }, FETCH_TIMEOUT, maxBytes);
         if (!r.res) continue;
@@ -323,7 +344,7 @@ async function fetchJsTexts(urls, maxBytes, logs, deadline) {
       }
     }
   };
-  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, queue.length) }, worker));
+  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, urls.length) }, worker));
   if (overBudget) logs.push('抓 JS 超出本轮时间预算，提前收手');
   return { texts, failedOrigins };
 }
@@ -353,8 +374,14 @@ async function readJsVars(tabId, paths, logs) {
         for (const p of list) {
           try {
             const v = String(p).split('.').reduce((o, k) => (o == null ? undefined : o[k]), window);
-            if (v !== undefined && v !== null && (typeof v === 'string' || typeof v === 'number')) {
-              out[p] = String(v).slice(0, 200);
+            if (v !== undefined && v !== null) {
+              const t = typeof v;
+              if (t === 'string' || t === 'number' || t === 'boolean') {
+                out[p] = String(v).slice(0, 200);
+              } else if (t === 'object' || t === 'function') {
+                // Wappalyzer 大部分 js 规则只判存在性（pattern 为 ""）
+                out[p] = '';
+              }
             }
           } catch {
             /* 忽略 */

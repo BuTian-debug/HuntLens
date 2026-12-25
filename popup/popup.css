@@ -173,14 +173,27 @@ body {
 .row .src { flex: none; color: var(--dim); font-size: 11px; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 details.group > summary {
+  display: flex;
+  align-items: center;
   padding: 5px 8px;
   cursor: pointer;
   font-weight: 600;
   list-style: none;
 }
-details.group > summary::before { content: "▸ "; color: var(--dim); }
+details.group > summary::-webkit-details-marker { display: none; }
+details.group > summary::before { content: "▸ "; color: var(--dim); margin-right: 4px; }
 details.group[open] > summary::before { content: "▾ "; }
 details.group[open] > summary { border-bottom: 1px solid var(--line); }
+details.group > summary .count { color: var(--dim); font-weight: 400; margin-left: 4px; }
+details.group > summary button {
+  margin-left: auto;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  cursor: pointer;
+  font-size: 11px;
+  padding: 0;
+}
 
 .badge {
   display: inline-block;

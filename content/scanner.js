@@ -47,18 +47,22 @@
   }
 
   function pickIconUrls() {
-    const out = [];
+    const primary = [];
+    const secondary = [];
     try {
       for (const el of document.querySelectorAll('link[rel]')) {
         const rel = String((el && (el.rel || el.getAttribute?.('rel'))) || '').toLowerCase();
         if (!rel.includes('icon')) continue;
         const href = el && el.href ? String(el.href) : '';
-        if (href) out.push(href);
+        if (!href) continue;
+        // 优先 shortcut icon / icon，apple-touch-icon / mask-icon 放后面
+        if (rel === 'icon' || rel === 'shortcut icon') primary.push(href);
+        else secondary.push(href);
       }
     } catch {
       /* 忽略 */
     }
-    return [...new Set(out)];
+    return [...new Set([...primary, ...secondary])];
   }
 
   function pickCookieNames() {

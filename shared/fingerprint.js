@@ -31,7 +31,7 @@ function buildAhoCorasick(items) {
       cur = nxt;
     }
     if (nodes[cur].o === null) nodes[cur].o = [];
-    nodes[cur].o.push(idx);
+    if (!nodes[cur].o.includes(idx)) nodes[cur].o.push(idx);
   }
 
   // BFS 建 fail 指针，并把 fail 的输出并到自己身上
@@ -260,8 +260,9 @@ function matchStringList(patterns, haystack, haystackLower = null) {
 
 function matchHeaders(spec, headers) {
   for (const [name, pattern] of Object.entries(spec)) {
-    const got = headers[String(name).toLowerCase()];
-    if (got === undefined) continue;
+    const key = String(name).toLowerCase();
+    if (!Object.hasOwn(headers, key)) continue;
+    const got = headers[key];
     if (pattern === '' || pattern === undefined) return true;
     const re = compile(cleanPattern(pattern));
     if (re && re.test(got)) return true;
@@ -290,9 +291,10 @@ function matchCookies(spec, cookies) {
 
 function matchMeta(spec, meta) {
   for (const [name, pattern] of Object.entries(spec)) {
-    const got = meta[String(name).toLowerCase()];
-    if (got === undefined) continue;
-    if (pattern === '') return true;
+    const key = String(name).toLowerCase();
+    if (!Object.hasOwn(meta, key)) continue;
+    const got = meta[key];
+    if (pattern === '' || pattern === undefined) return true;
     const re = compile(cleanPattern(pattern));
     if (re && re.test(got)) return true;
   }
@@ -301,9 +303,11 @@ function matchMeta(spec, meta) {
 
 function matchJsVars(spec, jsVars) {
   for (const [path, pattern] of Object.entries(spec)) {
+    if (!Object.hasOwn(jsVars, path)) continue;
     const got = jsVars[path];
     if (got === undefined || got === null) continue;
-    if (pattern === '') return true;
+    if (pattern === '' || pattern === undefined) return true;
+    if (got === '') continue; // 全局变量存在但非字符串/数字/布尔（对象/函数），不拿空串去测非空 pattern
     const re = compile(cleanPattern(pattern));
     if (re && re.test(String(got))) return true;
   }

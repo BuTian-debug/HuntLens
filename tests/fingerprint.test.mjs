@@ -82,3 +82,22 @@ test('matchCookies：cookie 名别用原型链属性误命中（constructor / to
   const names = matchWappalyzer(db, { cookies: { PHPSESSID: '' } }).map((x) => x.name);
   assert.deepEqual(names, []);
 });
+
+test('matchWappalyzer：js 变量支持对象/函数存在性匹配且不误命原型链', () => {
+  const db = {
+    categories: {},
+    technologies: {
+      ExistsOnly: { cats: [], js: { 'React.version': '' } },
+      NeedsValue: { cats: [], js: { 'AppObj': '^1\\.0' } },
+      WithVersion: { cats: [], js: { 'jQuery.fn.jquery': '^3\\.' } },
+      Proto: { cats: [], js: { constructor: '', toString: '' } },
+    },
+  };
+  const names = matchWappalyzer(db, {
+    jsVars: { 'React.version': '', 'AppObj': '', 'jQuery.fn.jquery': '3.6.0' },
+  }).map((x) => x.name);
+  assert.ok(names.includes('ExistsOnly'), '存在性检查应命中');
+  assert.ok(names.includes('WithVersion'), '带值的正则检查应命中');
+  assert.ok(!names.includes('NeedsValue'), '对象无字符串值时不应拿空串测非空正则');
+  assert.ok(!names.includes('Proto'), '不应误命原型链属性');
+});

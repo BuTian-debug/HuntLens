@@ -49,12 +49,11 @@ export const COMPANY_RE = /(?:[\u4e00-\u9fa5（）]{4,15}[^的](?:公司|中心)
 /** 已知厂商密钥（照抄 GodEyes ID_KEY.patterns） */
 export const KEY_PATTERNS = [
   { name: '微信开放平台密钥', re: /\bwx[a-z0-9]{15,18}\b/g },
-  { name: 'AWS 密钥', re: /\bAKIA[0-9A-Z]{16}\b/g },
+  { name: 'AWS 密钥', re: /\b(?:A3T[A-Z0-9]|AKIA|AGPA|AIDA|AROA|AIPA|ANPA|ANVA|ASIA)[A-Z0-9]{16}\b/g },
   { name: '阿里云密钥', re: /\bLTAI[A-Za-z\d]{12,30}\b/g },
   { name: 'Google API 密钥', re: /\bAIza[0-9A-Za-z_-]{35}\b/g },
   { name: '腾讯云密钥', re: /\bAKID[A-Za-z\d]{13,40}\b/g },
   { name: '京东云密钥', re: /\bJDC_[0-9A-Z]{25,40}\b/g },
-  { name: '其他 AWS 密钥', re: /\b(?:A3T[A-Z0-9]|AKIA|AGPA|AIDA|AROA|AIPA|ANPA|ANVA|ASIA)[A-Z0-9]{16}\b/g },
   { name: '支付宝开放平台密钥', re: /\b(?:AKLT|AKTP)[a-zA-Z0-9]{35,50}\b/g },
   { name: 'GitLab Token', re: /\bglpat-[a-zA-Z0-9\-=_]{20,22}\b/g },
   { name: 'GitHub Token', re: /\b(?:ghp|gho|ghu|ghs|ghr|github_pat)_[a-zA-Z0-9_]{36,255}\b/g },
@@ -127,7 +126,7 @@ const WEAK_KEYWORD_SET = new Set([
   'form', 'table', 'footer', 'header', 'sidebar', 'navbar', 'banner', 'modal', 'canvas',
   'cookie', 'session', 'token', 'favicon.png', 'favicon.ico', 'logo.png',
   // 通用英文单词
-  'body', 'user', 'users', 'admin', 'login', 'logout', 'signup', 'register', 'index', 'home',
+  'user', 'users', 'admin', 'login', 'logout', 'signup', 'register', 'index', 'home',
   'main', 'test', 'error', 'success', 'system', 'welcome', 'default', 'public', 'static',
   'images', 'image', 'content', 'common', 'module', 'theme', 'themes', 'plugins', 'plugin',
   'redirect', 'search', 'download', 'upload', 'profile', 'config', 'assets', 'vendor',
