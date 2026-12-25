@@ -85,7 +85,8 @@ export function buildCmsIndex(entries) {
     const e = list[i];
     if ((e.location ?? 'body') !== 'body') continue;
     for (const kw of asArray(e.keyword)) {
-      if (kw) bodyItems.push({ word: String(kw), idx: i });
+      // 自动机走小写：数据里 3825 个 body 关键词带大写，页面写法不一定一致
+      if (kw) bodyItems.push({ word: String(kw).toLowerCase(), idx: i });
     }
   }
   return { list, bodyAc: buildAhoCorasick(bodyItems) };
@@ -101,25 +102,26 @@ export function buildCmsIndex(entries) {
 export function matchCms(entries, ctx = {}, index = undefined) {
   const idx = index ?? buildCmsIndex(entries);
   const list = idx.list;
-  const html = ctx.html ?? '';
-  const title = ctx.title ?? '';
+  const htmlLower = (ctx.html ?? '').toLowerCase();
+  const titleLower = (ctx.title ?? '').toLowerCase();
   const headerText = Object.values(ctx.headers ?? {}).join(' ').toLowerCase();
 
-  // body：Aho–Corasick 一次扫完
+  // body：Aho–Corasick 一次扫完（自动机与文本都是小写）
   const hitIdx = new Set();
-  if (html) scanAhoCorasick(idx.bodyAc, html, hitIdx);
+  if (htmlLower) scanAhoCorasick(idx.bodyAc, htmlLower, hitIdx);
 
   const hits = new Map();
 
-  /** 这个条目是否命中：命中的关键词是强还是弱；一个都没命中返回 null */
+  /** 这个条目是否命中：命中的关键词是强还是弱；一个都没命中返回 null
+   *  haystack 已小写；弱/强判定与展示用原始关键词（'DouPHP' 不能被小写判成通用词） */
   const judge = (e, haystack, loc) => {
     let weakKeyword = null;
     for (const kw of asArray(e.keyword)) {
       if (!kw) continue;
-      const needle = loc === 'header' ? String(kw).toLowerCase() : String(kw);
-      if (!haystack.includes(needle)) continue;
-      if (!isWeakCmsKeyword(needle)) return { weak: false, keyword: needle };
-      if (weakKeyword === null) weakKeyword = needle;
+      const original = String(kw);
+      if (!haystack.includes(original.toLowerCase())) continue;
+      if (!isWeakCmsKeyword(original)) return { weak: false, keyword: original };
+      if (weakKeyword === null) weakKeyword = original;
     }
     return weakKeyword === null ? null : { weak: true, keyword: weakKeyword };
   };
@@ -143,14 +145,14 @@ export function matchCms(entries, ctx = {}, index = undefined) {
 
   // 先按原始顺序落 body 命中
   const ordered = [...hitIdx].sort((a, b) => a - b);
-  for (const i of ordered) take(i, html, 'body');
+  for (const i of ordered) take(i, htmlLower, 'body');
 
   // title / header：关键词少、haystack 小，直接 includes
   for (let i = 0; i < list.length; i++) {
     const e = list[i];
     const loc = e.location ?? 'body';
     if (loc === 'body') continue;
-    const haystack = loc === 'title' ? title : loc === 'header' ? headerText : '';
+    const haystack = loc === 'title' ? titleLower : loc === 'header' ? headerText : '';
     if (!haystack) continue;
     take(i, haystack, loc);
   }
@@ -267,13 +269,19 @@ function matchHeaders(spec, headers) {
   return false;
 }
 
+/**
+ * Cookie 维度：cookies 里 name → value，value 为空串表示「只知道名字、没读值」
+ * （扩展只拿 cookie 名），非空 pattern 遇到没读到值的 cookie 就跳过，别拿空串去猜
+ */
 function matchCookies(spec, cookies) {
   const lower = {};
-  for (const [k, v] of Object.entries(cookies ?? {})) lower[String(k).toLowerCase()] = String(v);
+  for (const [k, v] of Object.entries(cookies ?? {})) lower[String(k).toLowerCase()] = String(v ?? '');
   for (const [name, pattern] of Object.entries(spec)) {
-    const got = lower[String(name).toLowerCase()];
-    if (got === undefined) continue;
-    if (pattern === '') return true;
+    const key = String(name).toLowerCase();
+    if (!(key in lower)) continue;
+    if (pattern === '' || pattern === undefined) return true;
+    const got = lower[key];
+    if (!got) continue; // 没读到值
     const re = compile(cleanPattern(pattern));
     if (re && re.test(got)) return true;
   }

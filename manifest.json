@@ -2,6 +2,7 @@
   "manifest_version": 3,
   "name": "HuntLens",
   "version": "0.1.0",
+  "minimum_chrome_version": "102",
   "description": "按需注入的被动信息收集 + 指纹识别",
   "action": { "default_popup": "popup/popup.html", "default_title": "HuntLens" },
   "background": { "service_worker": "background/service-worker.js", "type": "module" },

@@ -66,3 +66,27 @@ export function pickJsToFetch(scriptUrls, pageUrl, grantedOrigins = [], opts = {
 
   return { toFetch, unauthorized };
 }
+
+/**
+ * 从已抓到的 JS 文本里再抠出一层 .js 引用（深一层递归用）
+ * @param {Array<{url:string, text:string}>} jsTexts
+ * @returns {string[]} 绝对 URL 去重后的列表
+ */
+export function extractJsRefs(jsTexts) {
+  const out = [];
+  const re = /['"`]([^'"`\s<>]+?\.js(?:\?[^'"`\s]*)?)['"`]/gi;
+  for (const item of jsTexts ?? []) {
+    if (!item) continue;
+    const text = typeof item === 'string' ? item : item.text;
+    const base = typeof item === 'string' ? undefined : item.url;
+    if (typeof text !== 'string') continue;
+    for (const m of text.matchAll(re)) {
+      try {
+        out.push(new URL(m[1], base).href);
+      } catch {
+        /* 忽略坏 URL */
+      }
+    }
+  }
+  return [...new Set(out)];
+}

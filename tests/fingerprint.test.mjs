@@ -44,3 +44,30 @@ test('matchWappalyzer：空 ctx 不炸', () => {
   const db = { categories: {}, technologies: { X: { cats: [] } } };
   assert.deepEqual(matchWappalyzer(db, {}), []);
 });
+
+test('matchCms：body / title 也不区分大小写，但强弱判定仍用原始关键词', () => {
+  const entries = [
+    { cms: 'DouPHP', type: 'CMS', method: 'keyword', location: 'body', keyword: ['DouPHP'] },
+    { cms: '标题站', type: '其他', method: 'keyword', location: 'title', keyword: ['MyTitle'] },
+  ];
+  const r = matchCms(entries, { html: '<p>powered by douphp</p>', title: 'mytitle - 首页' });
+  assert.deepEqual(r.map((x) => x.name).sort(), ['DouPHP', '标题站'].sort());
+  // 小写后 'douphp' 会被当成通用英文词，必须仍按原始关键词判强
+  assert.ok(r.every((x) => x.weak === false), 'DouPHP / MyTitle 都算强命中');
+  assert.equal(r.find((x) => x.name === 'DouPHP').keyword, 'DouPHP', '展示用原始写法');
+});
+
+test('matchWappalyzer：cookie 只知道名字时不拿空值去匹配非空 pattern', () => {
+  const db = {
+    categories: {},
+    technologies: {
+      NameOnly: { cats: [], cookies: { PHPSESSID: '' } },
+      NeedValue: { cats: [], cookies: { PHPSESSID: '^abc123$' } },
+      MatchEmpty: { cats: [], cookies: { PHPSESSID: '.*' } },
+    },
+  };
+  const names = matchWappalyzer(db, { cookies: { PHPSESSID: '' } }).map((x) => x.name);
+  assert.ok(names.includes('NameOnly'), '只按名字判的应当命中');
+  assert.ok(!names.includes('NeedValue'), '没有值就别拿空串去跑 pattern');
+  assert.ok(!names.includes('MatchEmpty'), '能匹配空串的 pattern 也不该对未知值恒真');
+});

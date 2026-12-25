@@ -48,3 +48,11 @@ test('isWeakCmsKeyword 挡住代码片段 / 通用英文单词 / 中文通用词
   assert.equal(isWeakCmsKeyword('ThinkPHP'), false);
   assert.equal(isWeakCmsKeyword('baidu-site-verification'), false);
 });
+
+test('isWeakCmsKeyword 挡住文件名 / HTML 头泛词 / 前后端泛词', () => {
+  assert.equal(isWeakCmsKeyword('login.js'), true);
+  assert.equal(isWeakCmsKeyword('favicon.png'), true);
+  assert.equal(isWeakCmsKeyword('FrontEnd'), true);
+  assert.equal(isWeakCmsKeyword('x-ua-compatible'), true);
+  assert.equal(isWeakCmsKeyword('ns-cache'), true);
+});

@@ -26,6 +26,7 @@
 - 同一页（不看 hash / query）再点图标 → 显示上次结果，不会重扫；页面换了会自动重扫
 - 单条点击 = 复制；每组标题栏「复制全部」；右上「导出」JSON / TXT
 - 页面上有跨域 JS 时，顶部提示「发现 N 个未授权 JS」→ 点「授权抓取」按 origin 申请权限（一次最多 5 个域），同意后自动重扫
+  - 同站但跨子域（`static.a.com`）按同站放行抓着试；被 CORS 拦掉的也会进「未授权 JS」，所以这类 JS 同样能靠授权拿到
 - 「设置」页：最大 JS 数（默认 30）、单文件大小上限（默认 2MB）、深一层递归（从已抓 JS 里再找一层 `.js`，默认关）、结果过滤黑名单（一行一个，存 `chrome.storage.local`，下次扫描生效）
 
 ## 权限说明
@@ -41,9 +42,12 @@
 ## 性能
 
 - 不点图标：零 content script、零常驻注入（扩展不会拖慢页面，这也是它存在的原因）
-- 一次扫描限额：≤30 个 JS、单 JS ≤2MB、并发 4、每个请求超时 5s、HTML 回传 ≤5,000,000 字符
-- CMS 指纹：11,431 个 body 关键词建 Aho–Corasick 自动机（索引在 SW 内存里建一次复用），扫描 500KB HTML 约 25ms、5MB 约 240ms
+- 一次扫描限额：≤30 个 JS、单 JS ≤2MB、并发 4、每个请求 5s 超时（**含读 body**，不会卡在「扫描中」）、HTML 回传 ≤5,000,000 字符
+- 整轮扫描总预算 20s：超了就带着已拿到的部分出结果，不会被 Service Worker 生命周期掐死
+- 提取文本总量上限 8,000,000 字符（30×2MB JS + 多 frame HTML 时截断并记 log）
+- CMS 指纹：11,431 个 body 关键词建 Aho–Corasick 自动机（索引在 SW 内存里建一次复用），扫描 500KB HTML 约 20ms、5MB 约 240ms；匹配统一**不区分大小写**
 - Wappalyzer 只用前 300KB HTML（指纹信号都在 head 附近）
+- 响应头那一步是重发一次页面 GET：走 `force-cache`，拿到头立刻掐掉 body
 - 实测（Node 代理验收，`scripts/check-real-page.mjs`）：238KB 页面全流程匹配耗时 ~340ms（不含建索引）
 
 ## 数据来源
@@ -52,6 +56,8 @@
 - `data/technologies.json`：由 `D:\ctf\webtool\ApolloScanner-master\Assets\wappalyzer\data\technologies.json` 精简而来（1,422 个技术）
 
 GodEyes 指纹库里有一批通用关键词（`js/app`、`body`、`Welcome`、`login`…），命中不代表真是那个 CMS。这类命中会被标成 **弱命中**，默认折叠在「指纹」页底部，不混进正式指纹。
+
+favicon hash 用 fofa 口径（`mmh3(base64 每 76 字符换行 + 结尾换行)`），已用 Python `mmh3.hash(base64.encodebytes(...))` 对过值，弹窗里直接给 `icon_hash` 能用的数字。
 
 ## 开发 / 测试
 

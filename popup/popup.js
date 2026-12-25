@@ -88,6 +88,14 @@ function hostOf(url) {
 
 // ---------- 设置 ----------
 
+/** 数字型设置：0 是合法值（0 = 不抓 JS），只有空 / NaN 才回落默认 */
+function numOr(v, def, min = 0) {
+  if (v === undefined || v === null || v === '') return def;
+  const n = Number(v);
+  if (!Number.isFinite(n)) return def;
+  return n < min ? min : n;
+}
+
 async function loadSettings() {
   let stored = {};
   try {
@@ -96,8 +104,8 @@ async function loadSettings() {
     stored = {};
   }
   return {
-    maxJs: Number(stored.maxJs) > 0 ? Number(stored.maxJs) : 30,
-    maxJsBytes: Number(stored.maxJsBytes) > 0 ? Number(stored.maxJsBytes) : 2 * 1024 * 1024,
+    maxJs: numOr(stored.maxJs, 30),
+    maxJsBytes: numOr(stored.maxJsBytes, 2 * 1024 * 1024, 1),
     deep: Boolean(stored.deep),
     blacklist: Array.isArray(stored.blacklist) ? stored.blacklist : DOMAIN_BLACKLIST,
   };
@@ -146,9 +154,12 @@ async function init() {
     return;
   }
   if (got && got.status === 'error') {
-    state.error = got.error || '扫描失败';
-    renderAll();
-    return;
+    // 只有「这一页」的旧错误才直接显示；别的页面的错误不能挡住自动扫描
+    if (got.url && isSamePage(got.url, state.tabUrl)) {
+      state.error = got.error || '扫描失败';
+      renderAll();
+      return;
+    }
   }
   // none / scanning / 结果属于别的页面 → 直接扫（SW 会把已在跑的扫描复用）
   await doScan();
@@ -165,8 +176,14 @@ async function doScan() {
   try {
     const res = await send({ type: 'HL_SCAN', tabId: state.tabId });
     if (res && res.ok && res.result) {
-      state.result = res.result;
-      state.error = '';
+      if (isSamePage(res.result.url, state.tabUrl)) {
+        state.result = res.result;
+        state.error = '';
+      } else {
+        // 扫的过程中页面跳走了：结果属于别的页面，不能张冠李戴挂在这个站头上
+        state.result = null;
+        state.error = '页面已经变了，请重新扫描';
+      }
     } else {
       state.result = null;
       state.error = (res && res.error) || '扫描失败';
@@ -447,14 +464,13 @@ function renderSettings(view) {
   const btns = el('div', 'btns');
   const saveBtn = el('button', 'btn', '保存设置');
   saveBtn.addEventListener('click', async () => {
-    const maxJs = Math.max(0, Number(maxJsInput.value) || 0);
-    const mb = Number(bytesInput.value) > 0 ? Number(bytesInput.value) : 2;
+    const mb = numOr(bytesInput.value, 2, 0.1);
     const blacklist = blInput.value
       .split(/\r?\n/)
       .map((x) => x.trim())
       .filter(Boolean);
     await saveSettings({
-      maxJs: maxJs || 30,
+      maxJs: numOr(maxJsInput.value, 30), // 0 = 不抓 JS，别当成没填
       maxJsBytes: Math.round(mb * 1024 * 1024),
       deep: deepInput.checked,
       blacklist,

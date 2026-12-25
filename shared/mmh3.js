@@ -58,10 +58,21 @@ function bytesToBase64(bytes) {
 }
 
 /**
- * fofa 口径的 favicon hash：base64 每 76 字符插换行 + 结尾换行，再做 mmh3(seed=0)
+ * fofa 口径的 base64：与 Python 的 base64.encodebytes 一致
+ * 每 76 个字符（= 57 字节）一段，每段后跟一个 \n；长度为 76 的整倍数时也只有每段一个 \n
+ * @param {Uint8Array} bytes
+ */
+export function fofaBase64(bytes) {
+  const b64 = bytesToBase64(bytes);
+  let out = '';
+  for (let i = 0; i < b64.length; i += 76) out += b64.slice(i, i + 76) + '\n';
+  return out;
+}
+
+/**
+ * fofa 口径的 favicon hash：fofaBase64 后做 mmh3(seed=0)
  * @param {Uint8Array} bytes
  */
 export function faviconHash(bytes) {
-  const b64 = bytesToBase64(bytes).replace(/(.{76})/g, '$1\n') + '\n';
-  return murmur3_32(b64);
+  return murmur3_32(fofaBase64(bytes));
 }

@@ -24,7 +24,7 @@ export const QUOTED_PATH_RE = /['"`]((?:\.{0,2}\/)[^'"`\s<>(){}\\]{1,300})['"`]/
 export const URL_RE = /(?:https?|wss?|ftp):\/\/(?:(?:[\w-]+\.)+[a-z]{2,}|(?:\d{1,3}\.){3}\d{1,3})(?::\d{1,5})?(?:[/?#][^\s'"`<>(){}|\\]*)?/gi;
 
 /** 裸域名 */
-export const DOMAIN_RE = /\b(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:com|cn|net|org|gov|edu|io|cc|top|xyz|vip|info|biz|me|tv|co|site|online|tech|cloud|app|dev|shop|club|work|live|link|pro|asia|mobi|name|ltd|group|company|store|pub|fun|space|website|icu|art|law|media|news|host|today|world|life|team|zone|social|center|cool|email|plus|run|city|fyi|tax|market|sale|mba|win|bid|loan|ink|design|fashion|love|red|kim|pet|ski|video|guru|fund|gold|beer|wang|beer)\b/gi;
+export const DOMAIN_RE = /\b(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:com|cn|net|org|gov|edu|io|cc|top|xyz|vip|info|biz|me|tv|co|site|online|tech|cloud|app|dev|shop|club|work|live|link|pro|asia|mobi|name|ltd|group|company|store|pub|fun|space|website|icu|art|law|media|news|host|today|world|life|team|zone|social|center|cool|email|plus|run|city|fyi|tax|market|sale|mba|win|bid|loan|ink|design|fashion|love|red|kim|pet|ski|video|guru|fund|gold|wang|beer)\b/gi;
 
 /** IPv4（可带端口） */
 export const IP_RE = /(?<!\.|\d)(?:(?:25[0-5]|2[0-4]\d|1\d{2}|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d{2}|[1-9]?\d)(?::\d{1,5})?(?!\.|[0-9])/g;
@@ -62,11 +62,12 @@ export const KEY_PATTERNS = [
   { name: '企业微信密钥', re: /\bww[a-z0-9]{15,18}\b/g },
 ];
 
-/** 通用 key=value / key: value 形状的密钥（GodEyes ID_KEY.patterns 的 key1 精简） */
-export const GENERIC_KEY_RE = /(?:[\w-]*(?:secret|oss|bucket|key|token)[\w-]*)\s*[:=]\s*(?:"([^"\s,<>()]{6,120})"|'([^'\s,<>()]{6,120})'|([0-9a-zA-Z_-]{16,64}))/gi;
+/** 通用 key=value / key: value 形状的密钥（GodEyes ID_KEY.patterns 的 key1 精简）
+ *  前后量词必须有界（{0,40}）：压缩 JS 里超长 [\w-] 连续串会让无界量词回溯到 O(L²) */
+export const GENERIC_KEY_RE = /(?:[\w-]{0,40}(?:secret|oss|bucket|key|token)[\w-]{0,40})\s*[:=]\s*(?:"([^"\s,<>()]{6,120})"|'([^'\s,<>()]{6,120})'|([0-9a-zA-Z_-]{16,64}))/gi;
 
-/** 用户/口令类凭证赋值（GodEyes CREDENTIALS.patterns 精简） */
-export const CRED_RE = /['"]?[\w-]*(?:pwd|passwd|password|pass|user|member|account|login|admin|root)[\w-]*['"]?\s*[:=]\s*(?:"([^"\s,()]{4,120})"|'([^'\s,()]{4,120})'|([^\s,;'"()]{4,120}))/gi;
+/** 用户/口令类凭证赋值（GodEyes CREDENTIALS.patterns 精简；量词有界同上） */
+export const CRED_RE = /['"]?[\w-]{0,40}(?:pwd|passwd|password|pass|user|member|account|login|admin|root)[\w-]{0,40}['"]?\s*[:=]\s*(?:"([^"\s,()]{4,120})"|'([^'\s,()]{4,120})'|([^\s,;'"()]{4,120}))/gi;
 
 /** 凭证值里要丢掉的垃圾词 */
 export const KEY_BLACKLIST = new Set([
@@ -145,6 +146,11 @@ const WEAK_KEYWORD_SET = new Set([
   'node', 'java', 'python', 'php', 'css', 'react', 'vue', 'angular', 'jquery', 'bootstrap',
   'element', 'layui', 'bootstrap.js', 'app.js', 'main.js', 'index.js', 'js/', 'css/', 'img/',
   'www.', 'http://', 'https://', '==', '!==', 'null', 'undefined', 'true', 'false',
+  // 通用 HTML 头 / 元信息 / 前后端泛词（GodEyes 数据里带大写版本的会被误判成强指纹）
+  'frontend', 'backend', 'x-ua-compatible', 'ua-compatible', 'ns-cache', 'content-type',
+  'text/css', 'text/javascript', 'application/javascript', 'content-length', 'cache-control',
+  'login.js', 'common.js', 'vendor.js', 'chunk.js', 'utils.js', 'config.js', 'jquery.min.js',
+  'bootstrap.min.js', 'jquery.js',
 ]);
 
 /** 中文通用词：命中也不算强指纹（欢迎 / 登录 / 管理系统 这类到处都是） */
@@ -176,6 +182,7 @@ export function isWeakCmsKeyword(kw) {
   if (/^[<>=/"'.,;:()[\]{}\s-]/.test(k)) return true; // 以符号开头
   if (/["'=]/.test(k)) return true;               // HTML 属性碎片 name="generator"
   if (/\s/.test(k) && lower.length < 12) return true; // 短的多词短语 Powered by
+  if (/\.[a-z0-9]{2,5}$/.test(lower)) return true;   // 以文件扩展名结尾：login.js / favicon.png
   if (/^[a-z]+$/.test(k) && k.length < 8) return true; // 纯小写单词（theme / redirect / login）
   return false;
 }
