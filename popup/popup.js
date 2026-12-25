@@ -35,6 +35,7 @@ const state = {
   result: null,
   scanning: false,
   probing: false,
+  probeWithCookie: false,
   probeNote: '',
   error: '',
   currentTab: 'apis',
@@ -373,19 +374,21 @@ function groupBlock(key, items, opts = {}) {
 
 async function runUnauthProbe() {
   if (state.probing || state.tabId == null) return;
+  const withCookie = Boolean(state.probeWithCookie);
   state.probing = true;
-  state.probeNote = '探测中…';
+  state.probeNote = withCookie ? '探测中（含 Cookie）…' : '探测中…';
   renderView();
   try {
-    const res = await send({ type: 'HL_PROBE_UNAUTH', tabId: state.tabId });
+    const res = await send({ type: 'HL_PROBE_UNAUTH', tabId: state.tabId, withCookie });
     if (res && res.ok) {
       if (state.result) {
         state.result = { ...state.result, unauthFindings: res.findings ?? [] };
       }
       const n = res.findings?.length ?? 0;
+      const modeLabel = res.withCookie ? '（含 Cookie）' : '';
       state.probeNote = n
-        ? `已探测 ${res.tested} 项，命中 ${n} 处疑似暴露`
-        : `已探测 ${res.tested} 项，未发现暴露`;
+        ? `已探测 ${res.tested} 项${modeLabel}，命中 ${n} 处疑似暴露`
+        : `已探测 ${res.tested} 项${modeLabel}，未发现暴露`;
       toast(state.probeNote);
     } else {
       state.probeNote = (res && res.error) || '探测失败';
@@ -402,11 +405,30 @@ async function runUnauthProbe() {
 
 function renderRiskPanel(view) {
   const bar = el('div', 'probe-bar');
-  const info = el('span', 'probe-info', state.probeNote || '未授权探测：仅对当前站点发只读 GET（不带 Cookie）');
+  const defaultInfo = state.probeWithCookie
+    ? '只读 GET 探测（带 Cookie，测登录后暴露）'
+    : '未授权探测：仅对当前站点发只读 GET（不带 Cookie）';
+  const info = el('span', 'probe-info', state.probeNote || defaultInfo);
+
+  const controls = el('span', 'probe-controls');
+  const cookieLabel = el('label', 'probe-cookie');
+  cookieLabel.title = '默认不带 Cookie 测未授权；勾选后携带登录态测登录后暴露/低权限越权';
+  const cookieCb = document.createElement('input');
+  cookieCb.type = 'checkbox';
+  cookieCb.checked = state.probeWithCookie;
+  cookieCb.disabled = state.probing || state.scanning;
+  cookieCb.addEventListener('change', () => {
+    state.probeWithCookie = cookieCb.checked;
+    state.probeNote = '';
+    renderView();
+  });
+  cookieLabel.append(cookieCb, el('span', '', '带 Cookie'));
+
   const btn = el('button', 'btn probe-btn', state.probing ? '探测中…' : '未授权探测');
   btn.disabled = state.probing || state.scanning;
   btn.addEventListener('click', runUnauthProbe);
-  bar.append(info, btn);
+  controls.append(cookieLabel, btn);
+  bar.append(info, controls);
   view.append(bar);
 
   const findings = filterItemsByQuery(state.result.unauthFindings ?? [], state.query);
@@ -421,6 +443,7 @@ function renderRiskPanel(view) {
       const row = el('div', 'row risk-high');
       const v = el('span', 'value', f.path);
       v.append(el('span', 'badge risk high', f.name));
+      if (f.withCookie) v.append(el('span', 'badge with-cookie', '含 Cookie'));
       row.append(v, el('span', 'src', f.evidence || String(f.status)));
       row.title = `点击复制完整 URL：${f.url}`;
       row.addEventListener('click', () => copyText(f.url));

@@ -750,7 +750,8 @@ const PROBE_TIMEOUT_MS = 4000;
 const PROBE_BUDGET_MS = 15000;
 const PROBE_MAX_BYTES = 64 * 1024;
 
-async function probeUnauth(tabId) {
+async function probeUnauth(tabId, opts = {}) {
+  const withCookie = Boolean(opts.withCookie);
   const startedAt = Date.now();
   let pageUrl = '';
   try {
@@ -780,7 +781,7 @@ async function probeUnauth(tabId) {
       try {
         const r = await fetchBytes(
           url,
-          { credentials: 'omit', redirect: 'manual' },
+          { credentials: withCookie ? 'include' : 'omit', redirect: 'manual' },
           PROBE_TIMEOUT_MS,
           PROBE_MAX_BYTES,
         );
@@ -793,7 +794,7 @@ async function probeUnauth(tabId) {
           body,
           url,
         });
-        if (hit) findings.push(hit);
+        if (hit) findings.push(withCookie ? { ...hit, withCookie: true } : hit);
       } catch {
         /* 单条失败跳过 */
       }
@@ -812,6 +813,7 @@ async function probeUnauth(tabId) {
     ok: true,
     findings,
     tested,
+    withCookie,
     durationMs: Date.now() - startedAt,
   };
 }
@@ -839,7 +841,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     return true;
   }
   if (msg.type === 'HL_PROBE_UNAUTH') {
-    probeUnauth(msg.tabId).then(sendResponse);
+    probeUnauth(msg.tabId, { withCookie: msg.withCookie }).then(sendResponse);
     return true;
   }
   return undefined;

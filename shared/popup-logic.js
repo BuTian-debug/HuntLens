@@ -89,7 +89,7 @@ export function toTxt(result) {
   const unauth = result?.unauthFindings ?? [];
   if (unauth.length) {
     lines.push('', '【未授权探测命中】');
-    for (const u of unauth) lines.push(`${u.name}: ${u.url}`);
+    for (const u of unauth) lines.push(`${u.name}${u.withCookie ? ' (含 Cookie)' : ''}: ${u.url}`);
   }
 
   const risks = result?.passiveRisks ?? [];

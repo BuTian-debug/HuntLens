@@ -27,7 +27,10 @@ test('toTxt 按分类输出（含路由与未授权）', () => {
     url: 'https://a.com',
     categories: { apis: [{ value: '/api/x', source: 'page' }] },
     vueRoutes: [{ path: '/admin', name: 'Admin' }],
-    unauthFindings: [{ name: 'Git HEAD 泄露', url: 'https://a.com/.git/HEAD' }],
+    unauthFindings: [
+      { name: 'Git HEAD 泄露', url: 'https://a.com/.git/HEAD' },
+      { name: 'Actuator Health', url: 'https://a.com/actuator/health', withCookie: true },
+    ],
     fingerprints: [{ name: 'Nginx', source: 'wappalyzer' }],
   });
   assert.ok(txt.includes('【接口】'));
@@ -35,5 +38,6 @@ test('toTxt 按分类输出（含路由与未授权）', () => {
   assert.ok(txt.includes('【Vue 路由】'));
   assert.ok(txt.includes('/admin (Admin)'));
   assert.ok(txt.includes('【未授权探测命中】'));
+  assert.ok(txt.includes('Actuator Health (含 Cookie): https://a.com/actuator/health'));
   assert.ok(txt.includes('Nginx'));
 });

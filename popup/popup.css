@@ -168,6 +168,9 @@ body {
   border-radius: 4px;
 }
 .probe-info { color: var(--dim); font-size: 11px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.probe-controls { display: inline-flex; align-items: center; gap: 8px; flex: none; }
+.probe-cookie { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; color: var(--dim); cursor: pointer; user-select: none; white-space: nowrap; }
+.probe-cookie input { margin: 0; }
 .probe-btn { flex: none; padding: 3px 9px; font-size: 11px; }
 
 .risk-summary { color: var(--err); font-weight: 600; }
@@ -181,6 +184,7 @@ body {
 
 .badge.risk.high { background: #fee2e2; color: var(--err); }
 .badge.risk.medium { background: #fef3c7; color: var(--warn); }
+.badge.with-cookie { background: #e0f2fe; color: #0369a1; }
 .badge.route-name { background: #f1f5f9; color: var(--dim); }
 .badge.runtime { background: #dcfce7; color: var(--ok); }
 
