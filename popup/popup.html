@@ -1,5 +1,43 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><link rel="stylesheet" href="popup.css"></head>
-<body><div id="app">HuntLens</div><script type="module" src="popup.js"></script></body>
+<head>
+  <meta charset="utf-8" />
+  <title>HuntLens</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <header class="top">
+    <div class="title">
+      <span id="host" class="host">—</span>
+      <span id="status" class="status"></span>
+    </div>
+    <div class="top-actions">
+      <button id="btn-rescan" class="btn">重新扫描</button>
+      <div class="menu-wrap">
+        <button id="btn-export" class="btn">导出 ▾</button>
+        <div id="export-menu" class="menu" hidden>
+          <button data-export="json">JSON</button>
+          <button data-export="txt">TXT</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <div id="summary" class="summary">正在检查页面…</div>
+  <div id="banner" class="banner" hidden></div>
+
+  <nav id="tabs" class="tabs">
+    <button class="tab active" data-tab="apis">接口</button>
+    <button class="tab" data-tab="sensitive">敏感</button>
+    <button class="tab" data-tab="fingerprints">指纹</button>
+    <button class="tab" data-tab="resources">资源</button>
+    <button class="tab" data-tab="settings">设置</button>
+  </nav>
+
+  <main id="view" class="view"></main>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <script type="module" src="popup.js"></script>
+</body>
 </html>

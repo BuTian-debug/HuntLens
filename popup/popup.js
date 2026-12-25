@@ -1,1 +1,583 @@
-// Task 8 实现
+// popup：状态机 + 渲染 + 导出 + 设置 + 按 origin 授权
+import { isSamePage, toTxt } from '../shared/popup-logic.js';
+import { DOMAIN_BLACKLIST } from '../shared/patterns.js';
+
+const $ = (id) => document.getElementById(id);
+
+const SENSITIVE_KEYS = ['idKeys', 'credentials', 'phones', 'emails', 'idcards', 'jwts', 'companies'];
+const RESOURCE_KEYS = ['jsFiles', 'docFiles', 'moduleFiles', 'imageFiles'];
+const API_KEYS = ['apis', 'urls', 'domains', 'ips'];
+
+const GROUP_LABELS = {
+  apis: '接口',
+  urls: 'URL',
+  domains: '域名',
+  ips: 'IP',
+  idKeys: '密钥',
+  credentials: '凭据',
+  phones: '手机号',
+  emails: '邮箱',
+  idcards: '身份证',
+  jwts: 'JWT',
+  companies: '公司',
+  jsFiles: 'JS 文件',
+  docFiles: '文档',
+  moduleFiles: '组件',
+  imageFiles: '图片 / 音视频',
+};
+
+const state = {
+  tabId: null,
+  tabUrl: '',
+  result: null,
+  scanning: false,
+  error: '',
+  currentTab: 'apis',
+  settings: null,
+};
+
+// ---------- 小工具 ----------
+
+function el(tag, cls, text) {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function send(message) {
+  return chrome.runtime.sendMessage(message);
+}
+
+let toastTimer = 0;
+function toast(text) {
+  const box = $('toast');
+  box.textContent = text;
+  box.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { box.hidden = true; }, 1200);
+}
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast('已复制');
+  } catch {
+    // 剪贴板 API 不可用时退回 textarea
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    document.body.append(ta);
+    ta.select();
+    try {
+      document.execCommand('copy');
+      toast('已复制');
+    } catch {
+      toast('复制失败');
+    }
+    ta.remove();
+  }
+}
+
+function hostOf(url) {
+  try {
+    return new URL(url).host;
+  } catch {
+    return url || '—';
+  }
+}
+
+// ---------- 设置 ----------
+
+async function loadSettings() {
+  let stored = {};
+  try {
+    stored = (await chrome.storage.local.get('hl_settings')).hl_settings ?? {};
+  } catch {
+    stored = {};
+  }
+  return {
+    maxJs: Number(stored.maxJs) > 0 ? Number(stored.maxJs) : 30,
+    maxJsBytes: Number(stored.maxJsBytes) > 0 ? Number(stored.maxJsBytes) : 2 * 1024 * 1024,
+    deep: Boolean(stored.deep),
+    blacklist: Array.isArray(stored.blacklist) ? stored.blacklist : DOMAIN_BLACKLIST,
+  };
+}
+
+async function saveSettings(next) {
+  state.settings = next;
+  await chrome.storage.local.set({ hl_settings: next });
+  toast('已保存，下次扫描生效');
+}
+
+// ---------- 状态机 ----------
+
+async function init() {
+  bindEvents();
+  state.settings = await loadSettings();
+
+  let tab = null;
+  try {
+    [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  } catch {
+    tab = null;
+  }
+  if (!tab || tab.id == null) {
+    renderHeader();
+    $('summary').textContent = '没有可用的标签页';
+    renderView();
+    return;
+  }
+  state.tabId = tab.id;
+  state.tabUrl = tab.url || tab.pendingUrl || '';
+  renderHeader();
+
+  let got = null;
+  try {
+    got = await send({ type: 'HL_GET', tabId: state.tabId });
+  } catch (e) {
+    state.error = `连接后台失败：${e?.message ?? e}`;
+    renderAll();
+    return;
+  }
+
+  if (got && got.status === 'done' && got.result && isSamePage(got.result.url, state.tabUrl)) {
+    state.result = got.result;
+    renderAll();
+    return;
+  }
+  if (got && got.status === 'error') {
+    state.error = got.error || '扫描失败';
+    renderAll();
+    return;
+  }
+  // none / scanning / 结果属于别的页面 → 直接扫（SW 会把已在跑的扫描复用）
+  await doScan();
+}
+
+async function doScan() {
+  if (state.scanning || state.tabId == null) return;
+  state.scanning = true;
+  state.error = '';
+  renderHeader();
+  renderView();
+  $('summary').textContent = '扫描中…';
+
+  try {
+    const res = await send({ type: 'HL_SCAN', tabId: state.tabId });
+    if (res && res.ok && res.result) {
+      state.result = res.result;
+      state.error = '';
+    } else {
+      state.result = null;
+      state.error = (res && res.error) || '扫描失败';
+    }
+  } catch (e) {
+    state.result = null;
+    state.error = `扫描失败：${e?.message ?? e}`;
+  } finally {
+    state.scanning = false;
+  }
+  renderAll();
+}
+
+// ---------- 渲染 ----------
+
+function renderHeader() {
+  $('host').textContent = hostOf(state.tabUrl);
+  $('host').title = state.tabUrl;
+  const status = $('status');
+  if (state.scanning) status.textContent = '扫描中…';
+  else if (state.result) status.textContent = `${((state.result.durationMs ?? 0) / 1000).toFixed(1)}s`;
+  else if (state.error) status.textContent = '失败';
+  else status.textContent = '';
+  $('btn-rescan').disabled = state.scanning;
+}
+
+function counts() {
+  const cats = state.result?.categories ?? {};
+  const n = (keys) => keys.reduce((sum, k) => sum + (cats[k]?.length ?? 0), 0);
+  return {
+    apis: n(API_KEYS),
+    sensitive: n(SENSITIVE_KEYS),
+    fingerprints: state.result?.fingerprints?.length ?? 0,
+    resources: n(RESOURCE_KEYS),
+  };
+}
+
+function renderSummary() {
+  const box = $('summary');
+  if (state.scanning) { box.textContent = '扫描中…'; return; }
+  if (state.error && !state.result) { box.textContent = ''; return; }
+  if (!state.result) { box.textContent = '还没有扫描结果'; return; }
+  const c = counts();
+  box.textContent = `接口 ${c.apis} · 敏感 ${c.sensitive} · 指纹 ${c.fingerprints} · 资源 ${c.resources}`;
+}
+
+function renderBanner() {
+  const box = $('banner');
+  box.textContent = '';
+  const list = state.result?.unauthorizedJs ?? [];
+  if (!list.length) { box.hidden = true; return; }
+
+  const origins = [];
+  for (const u of list) {
+    try {
+      const o = new URL(u).origin;
+      if (!origins.includes(o)) origins.push(o);
+    } catch { /* 忽略坏 URL */ }
+  }
+  const pick = origins.slice(0, 5);
+  if (!pick.length) { box.hidden = true; return; }
+
+  box.hidden = false;
+  box.append(el('span', '', `发现 ${list.length} 个未授权 JS（${pick.length} 个域）`));
+  const btn = el('button', '', '授权抓取');
+  btn.addEventListener('click', async () => {
+    btn.disabled = true;
+    try {
+      const granted = await chrome.permissions.request({ origins: pick.map((o) => `${o}/*`) });
+      if (granted) await doScan();
+      else toast('未授权，保持当前结果');
+    } catch (e) {
+      toast(`授权失败：${e?.message ?? e}`);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+  box.append(btn);
+}
+
+function renderAll() {
+  renderHeader();
+  renderSummary();
+  renderBanner();
+  renderView();
+  for (const b of $('tabs').querySelectorAll('.tab')) {
+    b.classList.toggle('active', b.dataset.tab === state.currentTab);
+  }
+}
+
+function copyAllButton(getText) {
+  const btn = el('button', '', '复制全部');
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    copyText(getText());
+  });
+  return btn;
+}
+
+function rowFor(item) {
+  const row = el('div', 'row');
+  row.append(el('span', 'value', item.value ?? ''));
+  if (item.source) row.append(el('span', 'src', item.source));
+  row.title = '点击复制';
+  row.addEventListener('click', () => copyText(item.value ?? ''));
+  return row;
+}
+
+function groupBlock(key, items, opts = {}) {
+  const label = GROUP_LABELS[key] ?? key;
+  const title = el('span', '', label);
+  title.append(el('span', 'count', String(items.length)));
+  const copyAll = copyAllButton(() => items.map((f) => f.value).join('\n'));
+
+  const body = el('div', 'group-body');
+  for (const it of items) body.append(rowFor(it));
+
+  if (opts.collapsed) {
+    const wrap = el('details', 'group');
+    const sum = el('summary', '', '');
+    sum.append(title.cloneNode(true), copyAll);
+    wrap.append(sum, body);
+    return wrap;
+  }
+  const wrap = el('div', 'group');
+  const head = el('div', 'group-head');
+  head.append(title, copyAll);
+  wrap.append(head, body);
+  return wrap;
+}
+
+function renderFingerprints(view) {
+  const fps = state.result.fingerprints ?? [];
+  const weak = state.result.weakCms ?? [];
+  const headers = state.result.headers ?? {};
+  const cookies = state.result.cookieNames ?? [];
+
+  if (!fps.length && !weak.length) {
+    view.append(el('div', 'placeholder', '没有命中指纹'));
+  } else {
+    const strongWrap = el('div', 'group');
+    const body = el('div', 'group-body');
+    const txt = () => fps.map((f) => `${f.name}${f.source ? ` (${f.source})` : ''}`).join('\n');
+    const head = el('div', 'group-head');
+    const title = el('span', '', '指纹');
+    title.append(el('span', 'count', String(fps.length)));
+    head.append(title, copyAllButton(txt));
+
+    for (const f of fps) {
+      const row = el('div', 'row');
+      const value = el('span', 'value', f.name);
+      if (f.source) value.append(el('span', `badge ${f.source}`, f.source));
+      row.append(value);
+      if (f.type || f.matchedBy) row.append(el('span', 'src', f.type || f.matchedBy || ''));
+      row.title = '点击复制';
+      row.addEventListener('click', () => copyText(f.name));
+      body.append(row);
+    }
+    strongWrap.append(head, body);
+    view.append(strongWrap);
+
+    if (weak.length) {
+      const weakWrap = el('details', 'group');
+      const sum = el('summary', '', '');
+      const wTitle = el('span', '', '弱命中（关键词太通用，可能不准）');
+      wTitle.append(el('span', 'count', String(weak.length)));
+      sum.append(wTitle);
+      const wBody = el('div', 'group-body');
+      for (const w of weak) {
+        const row = el('div', 'row');
+        const value = el('span', 'value', w.name);
+        value.append(el('span', 'badge weak', '弱'));
+        row.append(value);
+        if (w.keyword) row.append(el('span', 'src', `命中「${w.keyword}」`));
+        row.addEventListener('click', () => copyText(w.name));
+        wBody.append(row);
+      }
+      weakWrap.append(sum, wBody);
+      view.append(weakWrap);
+    }
+  }
+
+  // 响应头
+  const headerKeys = Object.keys(headers);
+  if (headerKeys.length) {
+    const wrap = el('details', 'group');
+    const sum = el('summary', '', '');
+    const t = el('span', '', '响应头');
+    t.append(el('span', 'count', String(headerKeys.length)));
+    sum.append(t);
+    const body = el('div', 'group-body');
+    for (const k of headerKeys) {
+      const kv = el('div', 'kv');
+      kv.append(el('span', 'k', k), el('span', 'v', headers[k]));
+      kv.lastChild.addEventListener('click', () => copyText(headers[k]));
+      body.append(kv);
+    }
+    wrap.append(sum, body);
+    view.append(wrap);
+  }
+
+  // Cookie 名
+  if (cookies.length) {
+    const wrap = el('div', 'group');
+    const head = el('div', 'group-head');
+    const t = el('span', '', 'Cookie 名');
+    t.append(el('span', 'count', String(cookies.length)));
+    head.append(t, copyAllButton(() => cookies.join('\n')));
+    const chips = el('div', 'chips');
+    for (const name of cookies) {
+      const chip = el('span', 'chip', name);
+      chip.addEventListener('click', () => copyText(name));
+      chips.append(chip);
+    }
+    wrap.append(head, chips);
+    view.append(wrap);
+  }
+}
+
+function renderSettings(view) {
+  const s = state.settings ?? { maxJs: 30, maxJsBytes: 2 * 1024 * 1024, deep: false, blacklist: DOMAIN_BLACKLIST };
+  const form = el('div', 'form');
+
+  const mkLabel = (text) => {
+    const wrap = el('label');
+    wrap.append(el('span', 'label-text', text));
+    return wrap;
+  };
+
+  const maxJsLabel = mkLabel('最大 JS 数（默认 30）');
+  const maxJsInput = el('input');
+  maxJsInput.type = 'number';
+  maxJsInput.min = '0';
+  maxJsInput.value = String(s.maxJs);
+  maxJsLabel.append(maxJsInput);
+  form.append(maxJsLabel);
+
+  const bytesLabel = mkLabel('单文件大小上限（MB，默认 2）');
+  const bytesInput = el('input');
+  bytesInput.type = 'number';
+  bytesInput.min = '0.1';
+  bytesInput.step = '0.5';
+  bytesInput.value = String(Math.round((s.maxJsBytes / (1024 * 1024)) * 10) / 10);
+  bytesLabel.append(bytesInput);
+  form.append(bytesLabel);
+
+  const deepLabel = mkLabel('深一层递归（从已抓 JS 里再找一层 .js，默认关）');
+  const deepRow = el('div', 'row-inline');
+  const deepInput = el('input');
+  deepInput.type = 'checkbox';
+  deepInput.checked = Boolean(s.deep);
+  deepRow.append(deepInput, el('span', '', '开启'));
+  deepLabel.append(deepRow);
+  form.append(deepLabel);
+
+  const blLabel = mkLabel('结果过滤黑名单（一行一个，填域名片段）');
+  const blInput = el('textarea');
+  blInput.value = (s.blacklist ?? []).join('\n');
+  blLabel.append(blInput);
+  form.append(blLabel);
+
+  const btns = el('div', 'btns');
+  const saveBtn = el('button', 'btn', '保存设置');
+  saveBtn.addEventListener('click', async () => {
+    const maxJs = Math.max(0, Number(maxJsInput.value) || 0);
+    const mb = Number(bytesInput.value) > 0 ? Number(bytesInput.value) : 2;
+    const blacklist = blInput.value
+      .split(/\r?\n/)
+      .map((x) => x.trim())
+      .filter(Boolean);
+    await saveSettings({
+      maxJs: maxJs || 30,
+      maxJsBytes: Math.round(mb * 1024 * 1024),
+      deep: deepInput.checked,
+      blacklist,
+    });
+  });
+  btns.append(saveBtn, el('span', 'hint', '存 chrome.storage.local，下次扫描生效'));
+
+  const resetBtn = el('button', 'btn', '恢复默认黑名单');
+  resetBtn.addEventListener('click', () => { blInput.value = DOMAIN_BLACKLIST.join('\n'); });
+  btns.append(resetBtn);
+
+  form.append(btns);
+  view.append(form);
+}
+
+function renderView() {
+  const view = $('view');
+  view.textContent = '';
+
+  if (state.currentTab === 'settings') {
+    renderSettings(view);
+    return;
+  }
+  if (state.scanning) {
+    view.append(el('div', 'placeholder', '扫描中，请稍候…'));
+    return;
+  }
+  if (state.error && !state.result) {
+    const box = el('div', 'placeholder error', state.error);
+    view.append(box);
+    return;
+  }
+  if (!state.result) {
+    view.append(el('div', 'placeholder', '还没有扫描结果'));
+    return;
+  }
+
+  const cats = state.result.categories ?? {};
+  if (state.currentTab === 'apis') {
+    let any = false;
+    for (const k of API_KEYS) {
+      const items = cats[k] ?? [];
+      if (!items.length) continue;
+      any = true;
+      view.append(groupBlock(k, items));
+    }
+    if (!any) view.append(el('div', 'placeholder', '没有发现接口 / URL'));
+    return;
+  }
+  if (state.currentTab === 'sensitive') {
+    let any = false;
+    for (const k of SENSITIVE_KEYS) {
+      const items = cats[k] ?? [];
+      if (!items.length) continue;
+      any = true;
+      view.append(groupBlock(k, items));
+    }
+    if (!any) view.append(el('div', 'placeholder', '没有发现敏感信息'));
+    return;
+  }
+  if (state.currentTab === 'fingerprints') {
+    renderFingerprints(view);
+    return;
+  }
+  if (state.currentTab === 'resources') {
+    let any = false;
+    for (const k of RESOURCE_KEYS) {
+      const items = cats[k] ?? [];
+      if (!items.length) continue;
+      any = true;
+      view.append(groupBlock(k, items, { collapsed: k === 'imageFiles' }));
+    }
+    if (!any) view.append(el('div', 'placeholder', '没有发现资源文件'));
+  }
+}
+
+// ---------- 导出 ----------
+
+function download(name, text, mime) {
+  const blob = new Blob([text], { type: `${mime};charset=utf-8` });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
+function stamp() {
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+}
+
+function exportAs(kind) {
+  if (!state.result) { toast('还没有结果可导出'); return; }
+  const base = `huntlens-${hostOf(state.result.url).replace(/[^\w.-]/g, '_')}-${stamp()}`;
+  if (kind === 'json') {
+    const payload = {
+      url: state.result.url,
+      scannedAt: state.result.scannedAt,
+      categories: state.result.categories,
+      fingerprints: state.result.fingerprints,
+    };
+    download(`${base}.json`, JSON.stringify(payload, null, 2), 'application/json');
+  } else {
+    download(`${base}.txt`, toTxt(state.result), 'text/plain');
+  }
+  toast(`已导出 ${kind.toUpperCase()}`);
+}
+
+// ---------- 事件 ----------
+
+function bindEvents() {
+  $('btn-rescan').addEventListener('click', () => doScan());
+
+  $('btn-export').addEventListener('click', (e) => {
+    e.stopPropagation();
+    const menu = $('export-menu');
+    menu.hidden = !menu.hidden;
+  });
+  $('export-menu').addEventListener('click', (e) => {
+    const kind = e.target?.dataset?.export;
+    if (!kind) return;
+    $('export-menu').hidden = true;
+    exportAs(kind);
+  });
+  document.addEventListener('click', () => { $('export-menu').hidden = true; });
+
+  $('tabs').addEventListener('click', (e) => {
+    const btn = e.target.closest('.tab');
+    if (!btn) return;
+    state.currentTab = btn.dataset.tab;
+    renderAll();
+  });
+}
+
+init().catch((e) => {
+  try {
+    $('summary').textContent = `初始化失败：${e?.message ?? e}`;
+  } catch { /* 忽略 */ }
+});
