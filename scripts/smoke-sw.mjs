@@ -16,6 +16,7 @@ const PAGE_HTML = `<!DOCTYPE html><html><head><title>测试站 - 首页</title>
 <script src="https://target.test/static/js/jquery-3.6.0.min.js"></script>
 <script src="https://target.test/static/js/hang.js"></script>
 <script src="https://static.target.test/sub.js"></script>
+<script src="https://slow.target.test/slow.js"></script>
 <script src="https://cdn.other.test/lib.js"></script>
 </head><body><div class="powered">Powered by WordPress</div></body></html>`;
 const APP_JS = `
@@ -37,6 +38,7 @@ function scannerResult() {
     'https://target.test/static/js/jquery-3.6.0.min.js',
     'https://target.test/static/js/hang.js',
     'https://static.target.test/sub.js',
+    'https://slow.target.test/slow.js',
     'https://cdn.other.test/lib.js',
   ];
   const sandbox = {
@@ -121,6 +123,16 @@ globalThis.fetch = async (url, init = {}) => {
   if (u.endsWith('deep-1.js')) return new Response(DEEP_JS);
   if (u.endsWith('lib.js')) return new Response(OTHER_JS);
   if (u.endsWith('sub.js')) throw new TypeError('Failed to fetch'); // 模拟同站跨子域被 CORS 拦
+  if (u.endsWith('slow.js')) {
+    // 同站跨子域但只是慢：超时不能算成「未授权」
+    const stream = new ReadableStream({
+      start(controller) {
+        init.signal?.addEventListener('abort', () => controller.error(Object.assign(new Error('aborted'), { name: 'AbortError' })));
+      },
+      pull() { return new Promise(() => {}); }
+    });
+    return new Response(stream);
+  }
   if (u.endsWith('hang.js')) {
     // 响应头回来了、body 永远不吐数据：必须靠 signal 超时掐断
     const stream = new ReadableStream({
@@ -170,6 +182,8 @@ assert.ok(r.weakCms.some((w) => w.name === 'Canal Admin'), '弱命中应落到 w
 assert.ok(r.unauthorizedJs.includes('https://cdn.other.test/lib.js'), '第三方 JS 只记 URL 不抓文本');
 assert.ok(r.unauthorizedJs.includes('https://static.target.test/sub.js'), '同站跨子域抓失败也要进 unauthorized（用户才有授权入口）');
 assert.ok(r.logs.some((l) => l.includes('hang.js')), 'body 卡住的 JS 应按超时收场');
+assert.ok(r.logs.some((l) => l.includes('超时') && l.includes('slow.js')), '慢 JS 应记成超时');
+assert.ok(!r.unauthorizedJs.includes('https://slow.target.test/slow.js'), '超时不算未授权，别反复催用户授权');
 assert.ok(r.headers.server === 'nginx', '应拿到响应头');
 assert.ok(r.cookieNames.includes('SESSION') && r.cookieNames.includes('PHPSESSID'), '应合并 cookie 名');
 assert.ok((await handleGet(1)).status === 'done', '状态应落成 done');

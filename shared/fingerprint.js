@@ -278,7 +278,7 @@ function matchCookies(spec, cookies) {
   for (const [k, v] of Object.entries(cookies ?? {})) lower[String(k).toLowerCase()] = String(v ?? '');
   for (const [name, pattern] of Object.entries(spec)) {
     const key = String(name).toLowerCase();
-    if (!(key in lower)) continue;
+    if (!Object.hasOwn(lower, key)) continue;
     if (pattern === '' || pattern === undefined) return true;
     const got = lower[key];
     if (!got) continue; // 没读到值

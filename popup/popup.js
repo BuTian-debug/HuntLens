@@ -165,10 +165,22 @@ async function init() {
   await doScan();
 }
 
+/** 刷新当前标签页 URL（SPA 跳路由 / 重定向后 tabUrl 会过时） */
+async function refreshTabUrl() {
+  try {
+    const [t] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (t && t.id === state.tabId) {
+      const u = t.url || t.pendingUrl || '';
+      if (u) state.tabUrl = u;
+    }
+  } catch { /* 忽略 */ }
+}
+
 async function doScan() {
   if (state.scanning || state.tabId == null) return;
   state.scanning = true;
   state.error = '';
+  await refreshTabUrl();
   renderHeader();
   renderView();
   $('summary').textContent = '扫描中…';
@@ -176,14 +188,10 @@ async function doScan() {
   try {
     const res = await send({ type: 'HL_SCAN', tabId: state.tabId });
     if (res && res.ok && res.result) {
-      if (isSamePage(res.result.url, state.tabUrl)) {
-        state.result = res.result;
-        state.error = '';
-      } else {
-        // 扫的过程中页面跳走了：结果属于别的页面，不能张冠李戴挂在这个站头上
-        state.result = null;
-        state.error = '页面已经变了，请重新扫描';
-      }
+      // 结果就是这一轮扫到的页面；若扫描期间页面跳走了，把 tabUrl 跟到结果页，别留「永远失败」的死胡同
+      state.tabUrl = res.result.url || state.tabUrl;
+      state.result = res.result;
+      state.error = '';
     } else {
       state.result = null;
       state.error = (res && res.error) || '扫描失败';
@@ -228,6 +236,15 @@ function renderSummary() {
   if (!state.result) { box.textContent = '还没有扫描结果'; return; }
   const c = counts();
   box.textContent = `接口 ${c.apis} · 敏感 ${c.sensitive} · 指纹 ${c.fingerprints} · 资源 ${c.resources}`;
+  // 有降级日志（截断 / 超预算 / 抓取失败）就露个角标，别静默少数据
+  const logs = state.result.logs ?? [];
+  if (logs.length) {
+    const hint = el('span', 'logs-hint', ` · ⚠ ${logs.length} 条提示`);
+    hint.title = logs.join('\n');
+    hint.style.cursor = 'pointer';
+    hint.addEventListener('click', () => toast(logs.join('｜').slice(0, 260)));
+    box.append(hint);
+  }
 }
 
 function renderBanner() {

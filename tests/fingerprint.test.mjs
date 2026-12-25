@@ -71,3 +71,14 @@ test('matchWappalyzer：cookie 只知道名字时不拿空值去匹配非空 pat
   assert.ok(!names.includes('NeedValue'), '没有值就别拿空串去跑 pattern');
   assert.ok(!names.includes('MatchEmpty'), '能匹配空串的 pattern 也不该对未知值恒真');
 });
+
+test('matchCookies：cookie 名别用原型链属性误命中（constructor / toString）', () => {
+  const db = {
+    categories: {},
+    technologies: {
+      Proto: { cats: [], cookies: { constructor: '', toString: '' } },
+    },
+  };
+  const names = matchWappalyzer(db, { cookies: { PHPSESSID: '' } }).map((x) => x.name);
+  assert.deepEqual(names, []);
+});

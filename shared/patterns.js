@@ -182,7 +182,8 @@ export function isWeakCmsKeyword(kw) {
   if (/^[<>=/"'.,;:()[\]{}\s-]/.test(k)) return true; // 以符号开头
   if (/["'=]/.test(k)) return true;               // HTML 属性碎片 name="generator"
   if (/\s/.test(k) && lower.length < 12) return true; // 短的多词短语 Powered by
-  if (/\.[a-z0-9]{2,5}$/.test(lower)) return true;   // 以文件扩展名结尾：login.js / favicon.png
+  // 以脚本 / 样式 / 图片扩展名结尾（login.js / favicon.png）；只认这些，别把 ASP.NET 这类专名打死
+  if (/\.(js|css|png|gif|jpe?g|ico|svg|html?|php|jsp|xml|json|txt)$/.test(lower)) return true;
   if (/^[a-z]+$/.test(k) && k.length < 8) return true; // 纯小写单词（theme / redirect / login）
   return false;
 }

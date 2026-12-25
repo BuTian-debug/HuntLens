@@ -109,7 +109,12 @@ async function fetchBytes(url, init, ms = FETCH_TIMEOUT, maxBytes = Infinity) {
   const { ac, clear } = abortAfter(ms);
   try {
     const res = await fetch(url, { ...init, signal: ac.signal });
-    if (!res.ok) return { res };
+    if (!res.ok) {
+      try {
+        await res.body?.cancel();
+      } catch { /* 忽略 */ }
+      return { res };
+    }
     const declared = Number(res.headers.get('content-length') || 0);
     if (declared && declared > maxBytes) {
       try {
@@ -132,7 +137,7 @@ function originOf(url) {
   }
 }
 
-/** 结果太大存不下时，每个分类截断一批（并在 logs 里留话） */
+/** 结果太大存不下时，每个分类截断一批（note 由调用方已经塞进 logs） */
 function slimState(state, note) {
   const result = state.result;
   const base = { status: state.status, url: state.url ?? result?.url ?? '', truncationWarning: note };
@@ -141,7 +146,7 @@ function slimState(state, note) {
   for (const [k, v] of Object.entries(result.categories ?? {})) {
     categories[k] = Array.isArray(v) ? v.slice(0, SLIM_PER_CATEGORY) : v;
   }
-  return { ...base, result: { ...result, categories, logs: [...(result.logs ?? []), note] } };
+  return { ...base, result: { ...result, categories } };
 }
 
 async function setState(tabId, state) {
@@ -151,15 +156,16 @@ async function setState(tabId, state) {
     return true;
   } catch (e) {
     const note = `结果太大没存进 storage.session（${e?.message ?? e}），已截断保存`;
+    // 只加一次：弹窗这次从 sendResponse 拿到的 result 也能看到
     if (state.result) state.result.logs = [...(state.result.logs ?? []), note];
     try {
       await chrome.storage.session.set({ [key]: slimState(state, note) });
       return false;
     } catch {
-      // 再不行至少别把 scanning 留在那
+      // 再不行至少别把 scanning 留在那；且不能写成「没有 result 的 done」
       try {
         await chrome.storage.session.set({
-          [key]: { status: state.status, url: state.url ?? '', error: note },
+          [key]: { status: 'error', url: state.url ?? '', error: note },
         });
       } catch { /* 真的没救了 */ }
       return false;
@@ -279,10 +285,11 @@ async function fetchJsTexts(urls, maxBytes, logs, deadline) {
   const queue = [...urls];
   const texts = [];
   const failedOrigins = new Set();
+  let overBudget = false;
   const worker = async () => {
     while (queue.length) {
       if (deadline && Date.now() > deadline) {
-        logs.push('抓 JS 超出本轮时间预算，提前收手');
+        overBudget = true;
         return;
       }
       const url = queue.shift();
@@ -300,13 +307,18 @@ async function fetchJsTexts(urls, maxBytes, logs, deadline) {
         if (!r.buf) continue;
         texts.push({ url, text: new TextDecoder('utf-8').decode(r.buf) });
       } catch (e) {
-        const o = originOf(url);
-        if (o) failedOrigins.add(o);
-        logs.push(`JS 抓取失败 ${url}：${e.message}`);
+        // 超时不算「没权限」：只是慢，别把这类 origin 塞进未授权列表反复催授权
+        const timedOut = e?.name === 'AbortError' || /abort/i.test(String(e?.message ?? ''));
+        if (!timedOut) {
+          const o = originOf(url);
+          if (o) failedOrigins.add(o);
+        }
+        logs.push(`JS 抓取${timedOut ? '超时' : '失败'} ${url}：${e.message}`);
       }
     }
   };
   await Promise.all(Array.from({ length: Math.min(CONCURRENCY, queue.length) }, worker));
+  if (overBudget) logs.push('抓 JS 超出本轮时间预算，提前收手');
   return { texts, failedOrigins };
 }
 
@@ -355,9 +367,13 @@ async function readJsVars(tabId, paths, logs) {
 
 // ---------- 主扫描 ----------
 
-const scanningTabs = new Map(); // tabId → { url, promise }
+const scanningTabs = new Map(); // tabId → { url, token, promise }
 
-async function runScan(tabId) {
+/**
+ * @param {number} tabId
+ * @param {() => boolean} [isStale] 这一轮是否已被新的一轮取代（页面导航后又点了扫描）——是就不要写结果
+ */
+async function runScan(tabId, isStale = null) {
   const startedAt = Date.now();
   const logs = [];
   const deadline = startedAt + SCAN_BUDGET_MS;
@@ -438,7 +454,12 @@ async function runScan(tabId) {
   const jsVars = await readJsVars(tabId, jsVarPaths, logs);
   const iconUrls = [];
   for (const f of frames) for (const u of f.iconUrls ?? []) iconUrls.push(u);
-  const favicon = Date.now() < deadline ? await fetchFaviconHash(iconUrls, pageUrl, logs) : null;
+  let favicon = null;
+  if (Date.now() < deadline) {
+    favicon = await fetchFaviconHash(iconUrls, pageUrl, logs);
+  } else {
+    logs.push('favicon 抓取超出本轮时间预算，跳过');
+  }
 
   // 提取（所有文本总量封顶，避免 30×2MB JS + 5MB HTML 把 SW 拖死）
   const blacklist = Array.isArray(settings.blacklist) ? settings.blacklist : DOMAIN_BLACKLIST;
@@ -520,11 +541,14 @@ async function runScan(tabId) {
     logs,
   };
 
+  // 这一轮已经被新的一轮（页面导航后重扫）取代 → 别拿旧结果去覆盖新结果
+  if (isStale?.()) return { ok: false, error: '页面已变化，这次扫描结果作废' };
+
   await setState(tabId, { status: 'done', result });
   return { ok: true, result };
 }
 
-/** 同一 tab 同一 URL 的扫描正在跑就复用；URL 变了（导航了）就新起一轮 */
+/** 同一 tab 同一 URL 的扫描正在跑就复用；URL 变了（导航了）就新起一轮并作废旧轮 */
 async function scanTab(tabId) {
   let url = '';
   try {
@@ -537,16 +561,18 @@ async function scanTab(tabId) {
   const entry = scanningTabs.get(tabId);
   if (entry && entry.url === url) return entry.promise;
 
-  const promise = runScan(tabId)
+  const token = Symbol('scan');
+  const isStale = () => scanningTabs.get(tabId)?.token !== token;
+  const promise = runScan(tabId, isStale)
     .catch(async (e) => {
       const error = `扫描出错：${e?.message ?? e}`;
-      await setState(tabId, { status: 'error', error, url });
+      if (!isStale()) await setState(tabId, { status: 'error', error, url });
       return { ok: false, error };
     })
     .finally(() => {
-      if (scanningTabs.get(tabId)?.promise === promise) scanningTabs.delete(tabId);
+      if (scanningTabs.get(tabId)?.token === token) scanningTabs.delete(tabId);
     });
-  scanningTabs.set(tabId, { url, promise });
+  scanningTabs.set(tabId, { url, token, promise });
   return promise;
 }
 
