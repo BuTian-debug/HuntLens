@@ -1,7 +1,8 @@
 // HuntLens service worker：消息路由、按需注入、抓取、提取、指纹匹配
-import { buildCmsIndex, matchCms, matchWappalyzer } from '../shared/fingerprint.js';
+import { buildCmsIndex, matchCms, buildFaviconIndex, matchFavicon, matchWappalyzer } from '../shared/fingerprint.js';
 import { extractFromText, extractFromUrls, mergeFindings } from '../shared/classify.js';
 import { pickJsToFetch } from '../shared/js-plan.js';
+import { faviconHash } from '../shared/mmh3.js';
 import { DOMAIN_BLACKLIST } from '../shared/patterns.js';
 
 const RES_PREFIX = 'hl_res_';
@@ -32,6 +33,7 @@ async function loadData() {
   dataCache = {
     cmsEntries: cmsRaw.entries ?? [],
     cmsIndex: buildCmsIndex(cmsRaw.entries ?? []),
+    faviconIndex: buildFaviconIndex(cmsRaw.entries ?? []),
     techDb,
     jsVarPaths: [...jsVarPaths],
   };
@@ -137,6 +139,30 @@ async function fetchCookieNames(pageUrl, frames, logs) {
   }
   for (const f of frames) for (const n of f.cookieNames ?? []) names.add(n);
   return [...names];
+}
+
+/** 抓 favicon 算 fofa 口径的 hash（页面 link rel=icon 优先，退回 /favicon.ico） */
+async function fetchFaviconHash(iconUrls, pageUrl, logs) {
+  const tried = [];
+  for (const u of iconUrls ?? []) {
+    if (tried.length >= 3) break;
+    tried.push(u);
+  }
+  try {
+    tried.push(new URL('/favicon.ico', pageUrl).href);
+  } catch { /* 忽略 */ }
+
+  for (const url of tried) {
+    try {
+      const res = await fetchWithTimeout(url, { credentials: 'omit' }, FETCH_TIMEOUT);
+      if (!res.ok) continue;
+      const ab = await res.arrayBuffer();
+      if (!ab.byteLength || ab.byteLength > 300 * 1024) continue;
+      return { hash: faviconHash(new Uint8Array(ab)), url };
+    } catch { /* 试下一个 */ }
+  }
+  logs.push('favicon 抓不到，跳过 favicon hash 匹配');
+  return null;
 }
 
 /** 并发抓 JS 文本（≤4 并发、5s 超时、单文件 ≤ maxBytes） */
@@ -278,8 +304,11 @@ async function runScan(tabId) {
     }
   }
 
-  const { cmsEntries, cmsIndex, techDb, jsVarPaths } = await loadData();
+  const { cmsEntries, cmsIndex, faviconIndex, techDb, jsVarPaths } = await loadData();
   const jsVars = await readJsVars(tabId, jsVarPaths, logs);
+  const iconUrls = [];
+  for (const f of frames) for (const u of f.iconUrls ?? []) iconUrls.push(u);
+  const favicon = await fetchFaviconHash(iconUrls, pageUrl, logs);
 
   // 提取
   const blacklist = Array.isArray(settings.blacklist) ? settings.blacklist : DOMAIN_BLACKLIST;
@@ -327,6 +356,10 @@ async function runScan(tabId) {
     })) pushFp(hit);
   }
 
+  if (favicon) {
+    for (const hit of matchFavicon(cmsEntries, favicon.hash, faviconIndex)) pushFp(hit);
+  }
+
   const result = {
     url: pageUrl,
     scannedAt: Date.now(),
@@ -334,6 +367,7 @@ async function runScan(tabId) {
     categories,
     fingerprints,
     weakCms,
+    faviconHash: favicon?.hash ?? null,
     headers,
     cookieNames,
     frames: frames.map((f) => f.url).filter(Boolean),

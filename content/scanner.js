@@ -46,6 +46,21 @@
     return [...new Set(out)];
   }
 
+  function pickIconUrls() {
+    const out = [];
+    try {
+      for (const el of document.querySelectorAll('link[rel]')) {
+        const rel = String((el && (el.rel || el.getAttribute?.('rel'))) || '').toLowerCase();
+        if (!rel.includes('icon')) continue;
+        const href = el && el.href ? String(el.href) : '';
+        if (href) out.push(href);
+      }
+    } catch {
+      /* 忽略 */
+    }
+    return [...new Set(out)];
+  }
+
   function pickCookieNames() {
     const out = [];
     try {
@@ -79,6 +94,7 @@
       html,
       scriptUrls: pickScriptUrls(),
       resourceUrls: pickResourceUrls(),
+      iconUrls: pickIconUrls(),
       meta: pickMeta(),
       cookieNames: pickCookieNames(),
     };

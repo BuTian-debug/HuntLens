@@ -349,6 +349,22 @@ function renderFingerprints(view) {
     }
   }
 
+  // favicon hash（fofa 语法 icon_hash="…" 直接用）
+  if (state.result.faviconHash !== null && state.result.faviconHash !== undefined) {
+    const wrap = el('div', 'group');
+    const head = el('div', 'group-head');
+    const t = el('span', '', 'favicon hash');
+    head.append(t, copyAllButton(() => String(state.result.faviconHash)));
+    const body = el('div', 'group-body');
+    const row = el('div', 'row');
+    row.append(el('span', 'value', String(state.result.faviconHash)));
+    row.title = '点击复制（fofa: icon_hash="…"）';
+    row.addEventListener('click', () => copyText(String(state.result.faviconHash)));
+    body.append(row);
+    wrap.append(head, body);
+    view.append(wrap);
+  }
+
   // 响应头
   const headerKeys = Object.keys(headers);
   if (headerKeys.length) {

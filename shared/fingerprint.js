@@ -158,6 +158,57 @@ export function matchCms(entries, ctx = {}, index = undefined) {
   return [...hits.values()];
 }
 
+// ---------- favicon hash（GodEyes 里 580 条 method=faviconhash） ----------
+
+/** 一串 hash 值转成「有符号 / 无符号」两种十进制写法，用来对上数据里的写法 */
+function hashKeys(n) {
+  const num = Number(n) | 0;
+  return [String(num), String(num >>> 0)];
+}
+
+/**
+ * 建 favicon hash 索引：hash 字符串 → 条目下标
+ * @param {Array<{cms:string,type:string,method:string,keyword:string[]}>} entries
+ */
+export function buildFaviconIndex(entries) {
+  const list = (entries ?? []).filter((e) => e && e.method === 'faviconhash');
+  const byHash = new Map();
+  for (let i = 0; i < list.length; i++) {
+    for (const kw of asArray(list[i].keyword)) {
+      const key = String(kw ?? '').trim();
+      if (!key) continue;
+      if (!byHash.has(key)) byHash.set(key, []);
+      byHash.get(key).push(i);
+    }
+  }
+  return { list, byHash };
+}
+
+/**
+ * 用算出来的 favicon hash 匹配 CMS
+ * @param {Array<{cms:string,type:string,method:string,keyword:string[]}>} entries
+ * @param {number} hash faviconHash() 的结果（有符号 int32）
+ * @param {ReturnType<typeof buildFaviconIndex>} [index]
+ */
+export function matchFavicon(entries, hash, index = undefined) {
+  const idx = index ?? buildFaviconIndex(entries);
+  if (hash === null || hash === undefined) return [];
+  const hits = new Map();
+  for (const key of hashKeys(hash)) {
+    for (const i of idx.byHash.get(key) ?? []) {
+      const e = idx.list[i];
+      if (!e || hits.has(e.cms)) continue;
+      hits.set(e.cms, {
+        name: e.cms,
+        type: e.type ?? '其他',
+        source: 'godeyes',
+        matchedBy: 'faviconhash',
+      });
+    }
+  }
+  return [...hits.values()];
+}
+
 // ---------- Wappalyzer ----------
 
 const REGEX_CACHE = new Map();
