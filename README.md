@@ -74,17 +74,19 @@
 
 ## 数据来源与致谢
 
-| 数据 | 上游 | 本仓库产物 |
-|------|------|-----------|
-| CMS 指纹（12,098 个 CMS / 13,259 条 keyword + 580 条 faviconhash） | GodEyes 的 `finger.json` | `data/finger-cms.json`（13,839 条） |
-| 技术栈指纹（1,422 个技术） | Wappalyzer 的 `technologies.json`（经 ApolloScanner 仓库分发） | `data/technologies.json` |
-| 提取正则 / 黑名单 | GodEyes 的 `content.js`（`SCANNER_CONFIG` 等） | `shared/patterns.js` |
+指纹词表不是本项目的成果，是下面两个上游项目长年攒下来的，这里只是压成一个离线包、换了字段格式：
 
-`scripts/build-data.mjs` 是从上面两个上游文件精简出 `data/*.json` 的脚本，**源文件不在本仓库**：`node scripts/build-data.mjs <finger.json> <technologies.json>` 传路径，或用环境变量 `CMS_SRC` / `TECH_SRC`。
+| 本仓库文件 | 上游 | 上游许可 | 本项目做了什么 |
+|-----------|------|---------|----------------|
+| `data/finger-cms.json`（13,839 条） | [GodEyes v0.2.0](https://github.com/Easy-Debug/GodEyesV0.2.0) 的 `finger.json`（12,098 个 CMS / 13,259 条 keyword + 580 条 faviconhash） | 上游未放许可证 | 去重、字段拍平成 `{type, location, keyword}`，规则内容未改 |
+| `data/technologies.json`（1,422 个技术） | Wappalyzer 的 `technologies.json` —— 官方闭源后由 [enthec/webappanalyzer](https://github.com/enthec/webappanalyzer) 接管维护，这里取的是 [ApolloScanner](https://github.com/b0bac/ApolloScanner) 里的那份拷贝 | **GPL-3.0** | 只保留本扩展用得到的字段，删掉用不到的项 |
+| `shared/patterns.js` 的正则 / 黑名单 | 参考 GodEyes `content.js` 的 `SCANNER_CONFIG` | — | 自己重写并扩充（接口 / IP / 域名 / 密钥 / 凭据 / 手机号 / 邮箱 / 身份证 / JWT / 中文公司名） |
+
+`scripts/build-data.mjs` 干的就是上表那次精简，**上游文件没有放进仓库**，要用它自己准备：`node scripts/build-data.mjs <finger.json> <technologies.json>`，或设环境变量 `CMS_SRC` / `TECH_SRC`。
 
 指纹库里有一批通用关键词（`js/app`、`Welcome`、`login`…），命中不代表真是那个 CMS。这类命中会被标成 **弱命中**，默认折叠在「指纹」页底部，不混进正式指纹。
 
-指纹数据的版权归上游项目所有，本仓库仅做精简打包以便离线使用；如上游作者有异议，会立刻移除对应数据文件。
+`data/*.json` 的著作权属于上游，**不在本仓库 MIT 的覆盖范围内**，逐项许可与改动见 [NOTICE.md](NOTICE.md)；任一方权利人觉得这样打包不合适，说一声立刻删掉对应文件。
 
 favicon hash 用 fofa 口径（`mmh3(base64 每 76 字符换行 + 结尾换行)`），已用 Python `mmh3.hash(base64.encodebytes(...))` 对过值，弹窗里直接给 `icon_hash` 能用的数字。
 
@@ -114,12 +116,17 @@ shared/unauth.js          高危路径规则（被动打标）+ 只读未授权�
 shared/popup-logic.js     isSamePage + 列表搜索过滤 + TXT 导出
 popup/                    popup UI（6 个 tab、搜索过滤、复制、导出、设置、按 origin 授权、未授权探测）
 icons/                    扩展图标（16/32/48/128 PNG，icon.svg / icon-16.svg 是源文件，放大镜 + 指纹）
-data/                     精简后的指纹数据（随扩展打包）
+data/                     精简后的指纹数据（随扩展打包；technologies.json 为 GPL-3.0）
 scripts/                  数据构建、基准、冒烟、真站验收
 tests/                    node:test 单测
 docs/                     设计文档与实现计划、README 横幅与 popup 截图
+NOTICE.md                 第三方指纹数据的来源、许可与改动说明
 ```
 
 ## 许可证
 
-代码以 [MIT](LICENSE) 许可发布；`data/*.json` 里的指纹数据版权归上游项目所有（见「数据来源与致谢」）。
+- 代码（`manifest.json`、`background/`、`content/`、`shared/`、`popup/`、`scripts/`、`tests/`）：[MIT](LICENSE)
+- `data/technologies.json`：**GPL-3.0**（全文 [`data/LICENSE-GPL-3.0.txt`](data/LICENSE-GPL-3.0.txt)）
+- `data/finger-cms.json`：来自 GodEyes，上游未声明许可，仅随本项目作离线检索用
+
+逐项来源与改动见 [NOTICE.md](NOTICE.md)。
