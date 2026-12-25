@@ -59,7 +59,7 @@
 | 技术栈指纹（1,422 个技术） | Wappalyzer 的 `technologies.json`（经 ApolloScanner 仓库分发） | `data/technologies.json` |
 | 提取正则 / 黑名单 | GodEyes 的 `content.js`（`SCANNER_CONFIG` 等） | `shared/patterns.js` |
 
-`scripts/build-data.mjs` 是从上面两个上游文件精简出 `data/*.json` 的脚本，**源文件不在本仓库**，重新生成时按自己机器上的路径改脚本顶部的常量即可。
+`scripts/build-data.mjs` 是从上面两个上游文件精简出 `data/*.json` 的脚本，**源文件不在本仓库**：`node scripts/build-data.mjs <finger.json> <technologies.json>` 传路径，或用环境变量 `CMS_SRC` / `TECH_SRC`。
 
 指纹库里有一批通用关键词（`js/app`、`Welcome`、`login`…），命中不代表真是那个 CMS。这类命中会被标成 **弱命中**，默认折叠在「指纹」页底部，不混进正式指纹。
 

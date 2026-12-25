@@ -222,8 +222,8 @@ Expected: FAIL（`ENOENT ... data/finger-cms.json`）
 
 ```js
 // 导出：trimFingerEntries(entries) —— 把每条只保留 cms/type/method/location/keyword
-// 默认源：D:/ctf/插件/GodEyes-V0.2.0/finger.json
-// 默认源2：D:/ctf/webtool/ApolloScanner-master/Assets/wappalyzer/data/technologies.json
+// 默认源：vendor/GodEyes/finger.json（可用 argv 或 CMS_SRC 覆盖）
+// 默认源2：vendor/ApolloScanner/Assets/wappalyzer/data/technologies.json（可用 argv 或 TECH_SRC 覆盖）
 // 默认输出：data/finger-cms.json、data/technologies.json
 // 跑法：node scripts/build-data.mjs
 ```
