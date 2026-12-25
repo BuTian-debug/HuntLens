@@ -1,0 +1,16 @@
+{
+  "manifest_version": 3,
+  "name": "HuntLens",
+  "version": "0.1.0",
+  "description": "按需注入的被动信息收集 + 指纹识别",
+  "action": { "default_popup": "popup/popup.html", "default_title": "HuntLens" },
+  "background": { "service_worker": "background/service-worker.js", "type": "module" },
+  "permissions": ["activeTab", "scripting", "storage", "cookies"],
+  "optional_host_permissions": ["*://*/*"],
+  "commands": {
+    "scan-page": {
+      "suggested_key": { "default": "Alt+Shift+S" },
+      "description": "扫描当前标签页"
+    }
+  }
+}
