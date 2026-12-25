@@ -4,6 +4,8 @@ import { extractFromText, extractFromUrls, mergeFindings } from '../shared/class
 import { pickJsToFetch, extractJsRefs } from '../shared/js-plan.js';
 import { faviconHash } from '../shared/mmh3.js';
 import { DOMAIN_BLACKLIST } from '../shared/patterns.js';
+import { extractVueRoutesFromText, mergeVueRoutes } from '../shared/vue-routes.js';
+import { findPassiveRisks, UNAUTH_PROBES, evaluateProbeResponse } from '../shared/unauth.js';
 
 const RES_PREFIX = 'hl_res_';
 const FETCH_TIMEOUT = 5000;
@@ -362,6 +364,119 @@ async function grantedOriginsFor(urls) {
   return checks.filter(Boolean);
 }
 
+/** 在主世界读取 Vue 2 / Vue 3 运行时 $router 路由表（最多 500 条、深度 8） */
+async function readVueRoutes(tabId, logs) {
+  try {
+    const res = await chrome.scripting.executeScript({
+      target: { tabId },
+      world: 'MAIN',
+      func: () => {
+        const MAX_ROUTES = 500;
+        const MAX_DEPTH = 8;
+        const out = [];
+        const seen = new Set();
+
+        const norm = (raw) => {
+          let p = String(raw ?? '').trim();
+          if (!p) return '';
+          if (!p.startsWith('/')) p = '/' + p;
+          p = p.replace(/\/{2,}/g, '/');
+          if (p.length > 1) p = p.replace(/\/+$/, '');
+          return p;
+        };
+        const join = (parent, child) => {
+          const c = String(child ?? '').trim();
+          if (!c) return norm(parent);
+          if (c.startsWith('/')) return norm(c);
+          const p = norm(parent);
+          if (!p || p === '/') return norm('/' + c);
+          return norm(p + '/' + c);
+        };
+        const push = (path, name, source) => {
+          if (out.length >= MAX_ROUTES) return;
+          const p = norm(path);
+          if (!p || p.length > 200 || seen.has(p)) return;
+          seen.add(p);
+          const item = { path: p, source };
+          if (name && typeof name === 'string') item.name = name.trim().slice(0, 80);
+          out.push(item);
+        };
+        const walk = (routes, parent, source, depth) => {
+          if (!Array.isArray(routes) || depth > MAX_DEPTH || out.length >= MAX_ROUTES) return;
+          for (const r of routes) {
+            if (!r || typeof r !== 'object') continue;
+            const full = join(parent, r.path);
+            if (full) push(full, r.name, source);
+            if (Array.isArray(r.children) && r.children.length) {
+              walk(r.children, full || parent, source, depth + 1);
+            }
+          }
+        };
+
+        const candidates = [];
+        for (const sel of ['#app', '#root', '#__nuxt', '#__layout']) {
+          const el = document.querySelector(sel);
+          if (el) candidates.push(el);
+        }
+        if (document.body?.firstElementChild) candidates.push(document.body.firstElementChild);
+
+        const inspect = (el) => {
+          if (!el) return false;
+          let found = false;
+          try {
+            const v3 = el.__vue_app__;
+            const r3 = v3?.config?.globalProperties?.$router;
+            if (r3) {
+              if (typeof r3.getRoutes === 'function') {
+                for (const rt of r3.getRoutes() ?? []) {
+                  if (rt?.path) push(rt.path, rt.name, 'runtime:vue3');
+                }
+                found = true;
+              } else if (Array.isArray(r3.options?.routes)) {
+                walk(r3.options.routes, '', 'runtime:vue3', 0);
+                found = true;
+              }
+            }
+          } catch { /* 忽略 */ }
+          try {
+            const v2 = el.__vue__;
+            const r2 = v2?.$router;
+            if (r2) {
+              if (typeof r2.getRoutes === 'function') {
+                for (const rt of r2.getRoutes() ?? []) {
+                  if (rt?.path) push(rt.path, rt.name, 'runtime:vue2');
+                }
+                found = true;
+              } else if (Array.isArray(r2.options?.routes)) {
+                walk(r2.options.routes, '', 'runtime:vue2', 0);
+                found = true;
+              }
+            }
+          } catch { /* 忽略 */ }
+          return found;
+        };
+
+        let hit = false;
+        for (const el of candidates) {
+          if (inspect(el)) hit = true;
+        }
+        if (!hit) {
+          let checked = 0;
+          for (const el of document.querySelectorAll('div, main, section')) {
+            if (checked++ >= 40) break;
+            if (inspect(el)) break;
+          }
+        }
+        return out;
+      },
+    });
+    return Array.isArray(res?.[0]?.result) ? res[0].result : [];
+  } catch (e) {
+    logs.push(`读 Vue 路由失败：${e.message}`);
+    return [];
+  }
+}
+
 /** 在主世界读 Wappalyzer js 变量 */
 async function readJsVars(tabId, paths, logs) {
   if (!paths?.length) return {};
@@ -486,7 +601,10 @@ async function runScan(tabId, isStale = null) {
   const unauthorizedJs = [...unauthorizedSet].slice(0, UNAUTHORIZED_CAP);
 
   const { cmsEntries, cmsIndex, faviconIndex, techDb, jsVarPaths } = await loadData();
-  const jsVars = await readJsVars(tabId, jsVarPaths, logs);
+  const [jsVars, runtimeVueRoutes] = await Promise.all([
+    readJsVars(tabId, jsVarPaths, logs),
+    readVueRoutes(tabId, logs),
+  ]);
   const iconUrls = [];
   for (const f of frames) for (const u of f.iconUrls ?? []) iconUrls.push(u);
   let favicon = null;
@@ -561,6 +679,18 @@ async function runScan(tabId, isStale = null) {
     for (const hit of matchFavicon(cmsEntries, favicon.hash, faviconIndex)) pushFp(hit);
   }
 
+  // Vue / SPA 路由（运行时 $router + 静态 JS 提取）
+  const routeParts = [runtimeVueRoutes];
+  for (const f of frames) {
+    const ext = extractVueRoutesFromText(f.html, 'page');
+    if (ext.routes.length) routeParts.push(ext.routes);
+  }
+  for (const js of jsTexts) {
+    const ext = extractVueRoutesFromText(js.text, `js:${js.url}`);
+    if (ext.routes.length) routeParts.push(ext.routes);
+  }
+  const vueRoutes = mergeVueRoutes(routeParts);
+
   const result = {
     url: pageUrl,
     scannedAt: Date.now(),
@@ -573,8 +703,11 @@ async function runScan(tabId, isStale = null) {
     cookieNames,
     frames: frames.map((f) => f.url).filter(Boolean),
     unauthorizedJs,
+    vueRoutes,
+    passiveRisks: [],
     logs,
   };
+  result.passiveRisks = findPassiveRisks(result);
 
   // 这一轮已经被新的一轮（页面导航后重扫）取代 → 别拿旧结果去覆盖新结果
   if (isStale?.()) return { ok: false, error: '页面已变化，这次扫描结果作废' };
@@ -611,6 +744,78 @@ async function scanTab(tabId) {
   return promise;
 }
 
+// ---------- 手动触发的只读未授权探测（仅当前站点同源，GET + credentials: 'omit'） ----------
+
+const PROBE_TIMEOUT_MS = 4000;
+const PROBE_BUDGET_MS = 15000;
+const PROBE_MAX_BYTES = 64 * 1024;
+
+async function probeUnauth(tabId) {
+  const startedAt = Date.now();
+  let pageUrl = '';
+  try {
+    const tab = await chrome.tabs.get(tabId);
+    pageUrl = tab.url || tab.pendingUrl || '';
+  } catch {
+    return { ok: false, error: '标签页不存在' };
+  }
+  if (!/^https?:/i.test(pageUrl)) {
+    return { ok: false, error: '仅支持 http/https 页面' };
+  }
+  const origin = originOf(pageUrl);
+  if (!origin) return { ok: false, error: '无法解析站点地址' };
+
+  const deadline = startedAt + PROBE_BUDGET_MS;
+  const findings = [];
+  let tested = 0;
+  let next = 0;
+  const decoder = new TextDecoder('utf-8');
+
+  const worker = async () => {
+    while (next < UNAUTH_PROBES.length) {
+      if (Date.now() > deadline) return;
+      const probe = UNAUTH_PROBES[next++];
+      const url = origin + probe.path;
+      tested++;
+      try {
+        const r = await fetchBytes(
+          url,
+          { credentials: 'omit', redirect: 'manual' },
+          PROBE_TIMEOUT_MS,
+          PROBE_MAX_BYTES,
+        );
+        if (!r.res || r.res.status !== 200 || !r.buf) continue;
+        const ct = r.res.headers.get('content-type') || '';
+        const body = decoder.decode(r.buf);
+        const hit = evaluateProbeResponse(probe, {
+          status: r.res.status,
+          contentType: ct,
+          body,
+          url,
+        });
+        if (hit) findings.push(hit);
+      } catch {
+        /* 单条失败跳过 */
+      }
+    }
+  };
+
+  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, UNAUTH_PROBES.length) }, worker));
+
+  const state = await getState(tabId);
+  if (state && state.status === 'done' && state.result && originOf(state.result.url) === origin) {
+    state.result = { ...state.result, unauthFindings: findings };
+    await setState(tabId, state);
+  }
+
+  return {
+    ok: true,
+    findings,
+    tested,
+    durationMs: Date.now() - startedAt,
+  };
+}
+
 // ---------- 消息 / 事件 ----------
 
 async function handleGet(tabId) {
@@ -631,6 +836,10 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   }
   if (msg.type === 'HL_SCAN') {
     scanTab(msg.tabId).then(sendResponse);
+    return true;
+  }
+  if (msg.type === 'HL_PROBE_UNAUTH') {
+    probeUnauth(msg.tabId).then(sendResponse);
     return true;
   }
   return undefined;

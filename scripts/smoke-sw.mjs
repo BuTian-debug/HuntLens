@@ -86,7 +86,7 @@ globalThis.chrome = {
   scripting: {
     executeScript: async ({ files, func, args }) => {
       if (files) return [{ result: await scannerResult() }];
-      return [{ result: func(...args) }];
+      return [{ result: func(...(args ?? [])) }];
     },
   },
   cookies: { getAll: async () => [{ name: 'SESSION' }, { name: 'csrftoken' }] },

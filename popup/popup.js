@@ -1,6 +1,7 @@
 // popup：状态机 + 渲染 + 导出 + 设置 + 按 origin 授权
-import { isSamePage, toTxt } from '../shared/popup-logic.js';
+import { isSamePage, toTxt, resolveFullUrl, filterItemsByQuery } from '../shared/popup-logic.js';
 import { DOMAIN_BLACKLIST } from '../shared/patterns.js';
+import { tagHighRisk } from '../shared/unauth.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -33,8 +34,11 @@ const state = {
   tabUrl: '',
   result: null,
   scanning: false,
+  probing: false,
+  probeNote: '',
   error: '',
   currentTab: 'apis',
+  query: '',
   settings: null,
 };
 
@@ -229,7 +233,9 @@ function counts() {
     apis: n(API_KEYS),
     sensitive: n(SENSITIVE_KEYS),
     fingerprints: state.result?.fingerprints?.length ?? 0,
+    routes: state.result?.vueRoutes?.length ?? 0,
     resources: n(RESOURCE_KEYS),
+    risks: state.result?.passiveRisks?.length ?? 0,
   };
 }
 
@@ -239,7 +245,10 @@ function renderSummary() {
   if (state.error && !state.result) { box.textContent = ''; return; }
   if (!state.result) { box.textContent = '还没有扫描结果'; return; }
   const c = counts();
-  box.textContent = `接口 ${c.apis} · 敏感 ${c.sensitive} · 指纹 ${c.fingerprints} · 资源 ${c.resources}`;
+  box.textContent = `接口 ${c.apis} · 敏感 ${c.sensitive} · 指纹 ${c.fingerprints} · 路由 ${c.routes} · 资源 ${c.resources}`;
+  if (c.risks) {
+    box.append(el('span', 'risk-summary', ` · 高危 ${c.risks}`));
+  }
   // 有降级日志（截断 / 超预算 / 抓取失败）就露个角标，别静默少数据；
   // 只对「真降级」报警，404 这类常规信息不点亮角标（否则天天亮，信号就废了）
   const logs = state.result.logs ?? [];
@@ -292,13 +301,17 @@ function renderAll() {
   renderSummary();
   renderBanner();
   renderView();
+  const sw = $('search-wrap');
+  if (sw) sw.hidden = state.currentTab === 'settings';
+  const sc = $('search-clear');
+  if (sc) sc.hidden = !state.query;
   for (const b of $('tabs').querySelectorAll('.tab')) {
     b.classList.toggle('active', b.dataset.tab === state.currentTab);
   }
 }
 
-function copyAllButton(getText) {
-  const btn = el('button', '', '复制全部');
+function actionButton(label, getText) {
+  const btn = el('button', '', label);
   btn.addEventListener('click', (e) => {
     e.preventDefault(); // 避免在 <summary> 里顺手把 <details> 展开/收起
     e.stopPropagation();
@@ -307,12 +320,22 @@ function copyAllButton(getText) {
   return btn;
 }
 
-function rowFor(item) {
-  const row = el('div', 'row');
-  row.append(el('span', 'value', item.value ?? ''));
+function copyAllButton(getText) {
+  return actionButton('复制全部', getText);
+}
+
+function rowFor(item, opts = {}) {
+  const val = item.value ?? '';
+  const risk = opts.highlightRisk ? tagHighRisk(val) : null;
+  const row = el('div', risk ? `row risk-${risk.level}` : 'row');
+  const valueEl = el('span', 'value', val);
+  if (risk) {
+    valueEl.append(el('span', `badge risk ${risk.level}`, risk.label));
+  }
+  row.append(valueEl);
   if (item.source) row.append(el('span', 'src', item.source));
-  row.title = '点击复制';
-  row.addEventListener('click', () => copyText(item.value ?? ''));
+  row.title = risk ? `高危路径（${risk.label}）· 点击复制` : '点击复制';
+  row.addEventListener('click', () => copyText(val));
   return row;
 }
 
@@ -320,25 +343,165 @@ function groupBlock(key, items, opts = {}) {
   const label = GROUP_LABELS[key] ?? key;
   const title = el('span', '', label);
   title.append(el('span', 'count', String(items.length)));
-  const copyAll = copyAllButton(() => items.map((f) => f.value).join('\n'));
+
+  const actions = el('span', 'group-actions');
+  if (opts.copyUrl) {
+    actions.append(actionButton('复制 URL', () => (
+      items.map((f) => resolveFullUrl(f.value, state.result?.url)).join('\n')
+    )));
+  }
+  actions.append(copyAllButton(() => items.map((f) => f.value).join('\n')));
 
   const body = el('div', 'group-body');
   const frag = document.createDocumentFragment();
-  for (const it of items) frag.append(rowFor(it));
+  for (const it of items) frag.append(rowFor(it, { highlightRisk: opts.highlightRisk }));
   body.append(frag);
 
   if (opts.collapsed) {
     const wrap = el('details', 'group');
     const sum = el('summary', '', '');
-    sum.append(title.cloneNode(true), copyAll);
+    sum.append(title.cloneNode(true), actions);
     wrap.append(sum, body);
     return wrap;
   }
   const wrap = el('div', 'group');
   const head = el('div', 'group-head');
-  head.append(title, copyAll);
+  head.append(title, actions);
   wrap.append(head, body);
   return wrap;
+}
+
+async function runUnauthProbe() {
+  if (state.probing || state.tabId == null) return;
+  state.probing = true;
+  state.probeNote = '探测中…';
+  renderView();
+  try {
+    const res = await send({ type: 'HL_PROBE_UNAUTH', tabId: state.tabId });
+    if (res && res.ok) {
+      if (state.result) {
+        state.result = { ...state.result, unauthFindings: res.findings ?? [] };
+      }
+      const n = res.findings?.length ?? 0;
+      state.probeNote = n
+        ? `已探测 ${res.tested} 项，命中 ${n} 处疑似暴露`
+        : `已探测 ${res.tested} 项，未发现暴露`;
+      toast(state.probeNote);
+    } else {
+      state.probeNote = (res && res.error) || '探测失败';
+      toast(state.probeNote);
+    }
+  } catch (e) {
+    state.probeNote = `探测失败：${e?.message ?? e}`;
+    toast(state.probeNote);
+  } finally {
+    state.probing = false;
+  }
+  renderAll();
+}
+
+function renderRiskPanel(view) {
+  const bar = el('div', 'probe-bar');
+  const info = el('span', 'probe-info', state.probeNote || '未授权探测：仅对当前站点发只读 GET（不带 Cookie）');
+  const btn = el('button', 'btn probe-btn', state.probing ? '探测中…' : '未授权探测');
+  btn.disabled = state.probing || state.scanning;
+  btn.addEventListener('click', runUnauthProbe);
+  bar.append(info, btn);
+  view.append(bar);
+
+  const findings = filterItemsByQuery(state.result.unauthFindings ?? [], state.query);
+  if (findings.length) {
+    const wrap = el('div', 'group risk-group');
+    const head = el('div', 'group-head');
+    const t = el('span', '', '未授权探测命中');
+    t.append(el('span', 'count', String(findings.length)));
+    head.append(t, copyAllButton(() => findings.map((f) => f.url).join('\n')));
+    const body = el('div', 'group-body');
+    for (const f of findings) {
+      const row = el('div', 'row risk-high');
+      const v = el('span', 'value', f.path);
+      v.append(el('span', 'badge risk high', f.name));
+      row.append(v, el('span', 'src', f.evidence || String(f.status)));
+      row.title = `点击复制完整 URL：${f.url}`;
+      row.addEventListener('click', () => copyText(f.url));
+      body.append(row);
+    }
+    wrap.append(head, body);
+    view.append(wrap);
+  }
+
+  const passive = filterItemsByQuery(state.result.passiveRisks ?? [], state.query);
+  if (passive.length) {
+    const wrap = el('details', 'group');
+    wrap.open = passive.some((r) => r.level === 'high');
+    const sum = el('summary', '', '');
+    const t = el('span', '', '高危路径提示');
+    t.append(el('span', 'count', String(passive.length)));
+    const actions = el('span', 'group-actions');
+    actions.append(actionButton('复制 URL', () => (
+      passive.map((r) => resolveFullUrl(r.value, state.result?.url)).join('\n')
+    )));
+    actions.append(copyAllButton(() => passive.map((r) => r.value).join('\n')));
+    sum.append(t, actions);
+
+    const body = el('div', 'group-body');
+    const frag = document.createDocumentFragment();
+    for (const r of passive) {
+      const row = el('div', `row risk-${r.level}`);
+      const v = el('span', 'value', r.value);
+      v.append(el('span', `badge risk ${r.level}`, r.label));
+      row.append(v, el('span', 'src', r.source || ''));
+      row.title = '点击复制';
+      row.addEventListener('click', () => copyText(r.value));
+      frag.append(row);
+    }
+    body.append(frag);
+    wrap.append(sum, body);
+    view.append(wrap);
+  }
+}
+
+function renderRoutes(view) {
+  const all = state.result.vueRoutes ?? [];
+  const routes = filterItemsByQuery(all, state.query);
+  if (!all.length) {
+    view.append(el('div', 'placeholder', '没有提取到 Vue / 前端路由（可尝试在设置里开启深一层递归）'));
+    return;
+  }
+  if (!routes.length) {
+    view.append(el('div', 'placeholder', '没有匹配的路由'));
+    return;
+  }
+
+  const wrap = el('div', 'group');
+  const head = el('div', 'group-head');
+  const t = el('span', '', 'Vue / 前端路由');
+  t.append(el('span', 'count', String(routes.length)));
+  const actions = el('span', 'group-actions');
+  actions.append(actionButton('复制 URL', () => (
+    routes.map((r) => resolveFullUrl(r.path, state.result?.url)).join('\n')
+  )));
+  actions.append(copyAllButton(() => routes.map((r) => r.path).join('\n')));
+  head.append(t, actions);
+
+  const body = el('div', 'group-body');
+  const frag = document.createDocumentFragment();
+  for (const r of routes) {
+    const risk = tagHighRisk(r.path);
+    const row = el('div', risk ? `row risk-${risk.level}` : 'row');
+    const v = el('span', 'value', r.path);
+    if (r.name) v.append(el('span', 'badge route-name', r.name));
+    if (r.source?.startsWith('runtime:')) v.append(el('span', 'badge runtime', r.source.replace('runtime:', '')));
+    if (risk) v.append(el('span', `badge risk ${risk.level}`, risk.label));
+    row.append(v);
+    if (r.source && !r.source.startsWith('runtime:')) row.append(el('span', 'src', r.source));
+    row.title = '点击复制路由路径';
+    row.addEventListener('click', () => copyText(r.path));
+    frag.append(row);
+  }
+  body.append(frag);
+  wrap.append(head, body);
+  view.append(wrap);
 }
 
 function renderFingerprints(view) {
@@ -536,40 +699,48 @@ function renderView() {
 
   const cats = state.result.categories ?? {};
   if (state.currentTab === 'apis') {
+    renderRiskPanel(view);
     let any = false;
     for (const k of API_KEYS) {
-      const items = cats[k] ?? [];
+      const items = filterItemsByQuery(cats[k] ?? [], state.query);
       if (!items.length) continue;
       any = true;
-      view.append(groupBlock(k, items));
+      view.append(groupBlock(k, items, {
+        copyUrl: k === 'apis',
+        highlightRisk: k === 'apis' || k === 'urls',
+      }));
     }
-    if (!any) view.append(el('div', 'placeholder', '没有发现接口 / URL'));
+    if (!any) view.append(el('div', 'placeholder', state.query ? '没有匹配的接口 / URL' : '没有发现接口 / URL'));
     return;
   }
   if (state.currentTab === 'sensitive') {
     let any = false;
     for (const k of SENSITIVE_KEYS) {
-      const items = cats[k] ?? [];
+      const items = filterItemsByQuery(cats[k] ?? [], state.query);
       if (!items.length) continue;
       any = true;
       view.append(groupBlock(k, items));
     }
-    if (!any) view.append(el('div', 'placeholder', '没有发现敏感信息'));
+    if (!any) view.append(el('div', 'placeholder', state.query ? '没有匹配的敏感信息' : '没有发现敏感信息'));
     return;
   }
   if (state.currentTab === 'fingerprints') {
     renderFingerprints(view);
     return;
   }
+  if (state.currentTab === 'routes') {
+    renderRoutes(view);
+    return;
+  }
   if (state.currentTab === 'resources') {
     let any = false;
     for (const k of RESOURCE_KEYS) {
-      const items = cats[k] ?? [];
+      const items = filterItemsByQuery(cats[k] ?? [], state.query);
       if (!items.length) continue;
       any = true;
-      view.append(groupBlock(k, items, { collapsed: k === 'imageFiles' }));
+      view.append(groupBlock(k, items, { collapsed: k === 'imageFiles' && !state.query }));
     }
-    if (!any) view.append(el('div', 'placeholder', '没有发现资源文件'));
+    if (!any) view.append(el('div', 'placeholder', state.query ? '没有匹配的资源文件' : '没有发现资源文件'));
   }
 }
 
@@ -601,6 +772,9 @@ function exportAs(kind) {
       categories: state.result.categories,
       fingerprints: state.result.fingerprints,
       weakCms: state.result.weakCms,
+      vueRoutes: state.result.vueRoutes,
+      passiveRisks: state.result.passiveRisks,
+      unauthFindings: state.result.unauthFindings,
       faviconHash: state.result.faviconHash,
       headers: state.result.headers,
       cookieNames: state.result.cookieNames,
@@ -637,6 +811,30 @@ function bindEvents() {
     if (!btn) return;
     state.currentTab = btn.dataset.tab;
     renderAll();
+  });
+
+  const search = $('search');
+  const clearBtn = $('search-clear');
+  search.addEventListener('input', () => {
+    state.query = search.value;
+    clearBtn.hidden = !state.query;
+    renderView();
+  });
+  clearBtn.addEventListener('click', () => {
+    search.value = '';
+    state.query = '';
+    clearBtn.hidden = true;
+    renderView();
+    search.focus();
+  });
+  document.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+      if (state.currentTab !== 'settings') {
+        e.preventDefault();
+        search.focus();
+        search.select();
+      }
+    }
   });
 }
 

@@ -30,9 +30,15 @@
     <button class="tab active" data-tab="apis">接口</button>
     <button class="tab" data-tab="sensitive">敏感</button>
     <button class="tab" data-tab="fingerprints">指纹</button>
+    <button class="tab" data-tab="routes">路由</button>
     <button class="tab" data-tab="resources">资源</button>
     <button class="tab" data-tab="settings">设置</button>
   </nav>
+
+  <div id="search-wrap" class="search-wrap">
+    <input id="search" type="search" placeholder="过滤当前列表…（Ctrl+F）" autocomplete="off" />
+    <button id="search-clear" class="search-clear" hidden title="清空">×</button>
+  </div>
 
   <main id="view" class="view"></main>
 

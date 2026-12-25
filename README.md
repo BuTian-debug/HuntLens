@@ -1,5 +1,7 @@
 # HuntLens
 
+![HuntLens Banner](docs/banner.jpg)
+
 按需注入的被动信息收集 + 指纹识别（Chrome / Edge，MV3，纯原生零构建）。
 
 点一下扩展图标才注入扫描，**不点不花任何性能**：没有 `content_scripts`，没有 `host_permissions`，没有常驻后台监听。
@@ -11,6 +13,9 @@
 - **接口**：`/api/...` 路径、完整 URL、域名、IP（来自页面 HTML、inline script、同站 JS 文本、`performance` 资源列表）
 - **敏感**：密钥（AKIA / LTAI / 32 位 hex…）、`user=` / `pass=` 类凭据字面量、手机号、邮箱、身份证、JWT、中文公司名
 - **指纹**：GodEyes CMS 指纹（13,839 条，body / title / header 关键词 + favicon hash） + Wappalyzer 技术栈（1,422 个技术，headers / cookies / html / js / scripts / meta / url 维度）
+- **路由**：Vue / SPA 前端路由 —— 运行时读 Vue2 `__vue__.$router` / Vue3 `__vue_app__.config.globalProperties.$router` 的路由表（含 children 拼接），再叠加从页面和 JS 里静态提取的 `path: '/xxx', name: 'yyy'` / `$router.push('/xxx')`
+- **高危路径提示**：把已扫出来的接口 / 路由按 Actuator、Swagger/API 文档、Druid、Nacos、`.git`、`.env`、phpinfo、GraphQL、后台入口等规则**被动打标**（零额外请求），列表里直接带 `high` / `medium` 徽标
+- **未授权探测**（手动按钮）：对**当前站点同源**发 18 条白名单只读 GET（`credentials: 'omit'`，不带 Cookie、不跟随重定向、4s 超时、整轮 15s 预算、只读 64KB），必须同时满足 `200 + 非 HTML 回落页 + 响应体特征正则`（如 `"_links":`、`"swagger": "2.`、`ref: refs/`）才算命中，避免把 SPA 的 200 回落页当漏洞
 - **资源**：JS / 文档 / 组件（jar war class dll…）/ 图片音视频 URL
 - **其它**：响应头、Cookie 名、各 iframe 的 URL、未授权 JS 列表
 
@@ -26,6 +31,10 @@
 - 打开要看的网页 → 点工具栏的 HuntLens 图标 → 自动扫描并出结果（或按 `Alt+Shift+S`，结果进 `chrome.storage.session`，下次打开 popup 直接看）
 - 同一页（不看 hash / query）再点图标 → 显示上次结果，不会重扫；页面换了会自动重扫
 - 单条点击 = 复制；每组标题栏「复制全部」；右上「导出」JSON / TXT
+- 顶部有**搜索框**（`Ctrl+F` 聚焦）：不区分大小写过滤当前 tab 的列表（value / source / path / name / label / evidence）
+- 「接口」页顶部有「**未授权探测**」按钮：点了才发只读 GET，结果写进「未授权探测命中」分组，操作栏会提示「已探测 N 项，命中 M 处疑似暴露」
+- 「路由」页：Vue / SPA 路由列表，带 `runtime:vue3` / `runtime:vue2` / `js:...` / `page` 来源标注，同样支持复制全部与高危徽标
+- 「接口」/「路由」里命中的高危路径（Actuator / Swagger / Druid / .git…）会显示 `high` / `medium` 徽标，可直接点「复制全部」拿去验证
 - 页面上有跨域 JS 时，顶部提示「发现 N 个未授权 JS」→ 点「授权抓取」按 origin 申请权限（一次最多 5 个域），同意后自动重扫
   - 同站但跨子域（`static.a.com`）按同站放行抓着试；被 CORS 拦掉的也会进「未授权 JS」，所以这类 JS 同样能靠授权拿到
 - 「设置」页：最大 JS 数（默认 30）、单文件大小上限（默认 2MB）、深一层递归（从已抓 JS 里再找一层 `.js`，默认关）、结果过滤黑名单（一行一个，存 `chrome.storage.local`，下次扫描生效）
@@ -88,8 +97,10 @@ shared/classify.js        15 类提取 + 去重合并 + 公共 JS 库跳过
 shared/fingerprint.js     CMS（Aho–Corasick）+ Wappalyzer 匹配
 shared/mmh3.js            murmur3_32 + fofa 口径 favicon hash
 shared/js-plan.js         同源 / 同站判定 + 要抓哪些 JS
-shared/popup-logic.js     isSamePage + TXT 导出
-popup/                    popup UI（5 个 tab、复制、导出、设置、按 origin 授权）
+shared/vue-routes.js      Vue / SPA 路由提取（静态 JS 解析 + 与运行时路由表合并）
+shared/unauth.js          高危路径规则（被动打标）+ 只读未授权探测字典与响应特征校验
+shared/popup-logic.js     isSamePage + 列表搜索过滤 + TXT 导出
+popup/                    popup UI（6 个 tab、搜索过滤、复制、导出、设置、按 origin 授权、未授权探测）
 icons/                    扩展图标（16/32/48/128 PNG，icon.svg / icon-16.svg 是源文件，放大镜 + 指纹）
 data/                     精简后的指纹数据（随扩展打包）
 scripts/                  数据构建、基准、冒烟、真站验收
