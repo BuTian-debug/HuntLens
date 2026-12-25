@@ -12,6 +12,9 @@
 
 * { box-sizing: border-box; }
 
+/* .menu / .banner 这类自己声明了 display 的元素会盖掉 hidden 属性，这里统一兜住 */
+[hidden] { display: none !important; }
+
 body {
   width: 560px;
   min-height: 320px;
