@@ -35,3 +35,16 @@ test('isWeakCmsKeyword 判断', () => {
   assert.equal(isWeakCmsKeyword('Powered by StrongCMS 2.0'), false);
   assert.equal(isWeakCmsKeyword('wp-content/themes'), false);
 });
+
+test('isWeakCmsKeyword 挡住代码片段 / 通用英文单词 / 中文通用词', () => {
+  assert.equal(isWeakCmsKeyword('location.href'), true);
+  assert.equal(isWeakCmsKeyword('window.location'), true);
+  assert.equal(isWeakCmsKeyword('theme'), true);
+  assert.equal(isWeakCmsKeyword('redirect'), true);
+  assert.equal(isWeakCmsKeyword('欢迎'), true);
+  assert.equal(isWeakCmsKeyword('管理系统'), true);
+  // 专名仍然算强
+  assert.equal(isWeakCmsKeyword('DouPHP'), false);
+  assert.equal(isWeakCmsKeyword('ThinkPHP'), false);
+  assert.equal(isWeakCmsKeyword('baidu-site-verification'), false);
+});

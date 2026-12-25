@@ -116,28 +116,67 @@ export const CHINESE_BLACKLIST = new Set([
 
 /** 通用噪声关键词（小写比较）：命中也不算强指纹 */
 const WEAK_KEYWORD_SET = new Set([
+  // HTML / JS 骨架
   'body', 'html', 'head', 'script', 'style', 'div', 'span', 'input', 'meta', 'title',
   'class', 'iframe', 'powered by', 'js/app', 'js/app.', '/js/app', 'apps', 'host', 'url',
-  'user', 'admin', 'login', 'index', 'home', 'main', 'test', 'error', 'success', 'system',
-  'welcome', 'default', 'public', 'static', 'images', 'image', 'content', 'common',
-  'module', 'app.js', 'main.js', 'index.js', 'bootstrap',
+  'charset', 'utf-8', 'text/html', 'http-equiv', 'x-powered-by', 'user-agent', 'viewport',
+  'generator', 'description', 'keywords', 'noopener', 'nofollow', 'stylesheet', 'javascript',
+  'application/json', 'location.href', 'window.location', 'document.cookie', 'document.write',
+  'document.getelementbyid', 'innerhtml', 'must-revalidate', 'httponly', '&copy;', '&nbsp;',
+  'form', 'table', 'footer', 'header', 'sidebar', 'navbar', 'banner', 'modal', 'canvas',
+  'cookie', 'session', 'token', 'favicon.png', 'favicon.ico', 'logo.png',
+  // 通用英文单词
+  'body', 'user', 'users', 'admin', 'login', 'logout', 'signup', 'register', 'index', 'home',
+  'main', 'test', 'error', 'success', 'system', 'welcome', 'default', 'public', 'static',
+  'images', 'image', 'content', 'common', 'module', 'theme', 'themes', 'plugins', 'plugin',
+  'redirect', 'search', 'download', 'upload', 'profile', 'config', 'assets', 'vendor',
+  'uploads', 'fonts', 'username', 'password', 'copyright', 'application', 'support',
+  'platform', 'language', 'workflow', 'moment', 'email', 'phone', 'address', 'message',
+  'comment', 'article', 'news', 'video', 'gallery', 'category', 'template', 'install',
+  'update', 'version', 'cache', 'width', 'height', 'color', 'border', 'margin', 'padding',
+  'display', 'position', 'center', 'flex', 'grid', 'submit', 'reset', 'close', 'open',
+  'text', 'link', 'icon', 'menu', 'nav', 'tab', 'card', 'panel', 'list', 'item', 'page',
+  'pages', 'view', 'show', 'hide', 'click', 'hover', 'focus', 'load', 'ready', 'ajax',
+  'json', 'xml', 'soap', 'cors', 'auth', 'oauth', 'verify', 'secure', 'warning', 'notice',
+  'alert', 'confirm', 'loading', 'progress', 'wrapper', 'container', 'section', 'widget',
+  'component', 'library', 'framework', 'server', 'client', 'proxy', 'gateway', 'firewall',
+  'router', 'switch', 'device', 'manager', 'console', 'dashboard', 'account', 'member',
+  'settings', 'database', 'mysql', 'redis', 'linux', 'windows', 'apache', 'nginx', 'iis',
+  'node', 'java', 'python', 'php', 'css', 'react', 'vue', 'angular', 'jquery', 'bootstrap',
+  'element', 'layui', 'bootstrap.js', 'app.js', 'main.js', 'index.js', 'js/', 'css/', 'img/',
+  'www.', 'http://', 'https://', '==', '!==', 'null', 'undefined', 'true', 'false',
+]);
+
+/** 中文通用词：命中也不算强指纹（欢迎 / 登录 / 管理系统 这类到处都是） */
+const WEAK_CJK_SET = new Set([
+  '欢迎', '登录', '首页', '后台', '管理', '系统', '提示', '下载', '搜索', '关于', '联系',
+  '版权', '服务', '平台', '中心', '信息', '网络', '安全', '技术', '支持', '帮助', '更多',
+  '查看', '详情', '提交', '返回', '错误', '成功', '失败', '用户名', '密码', '欢迎使用',
+  '欢迎光临', '用户登录', '系统登录', '管理后台', '提示信息', '管理系统', '登录系统',
+  '管理平台', '视频监控', '监控设备', '办公系统', '管理平台登录', '系统管理', '在线客服',
 ]);
 
 /**
- * 这个 CMS 关键词是不是「弱」的（短、通用、HTML 属性碎片）
+ * 这个 CMS 关键词是不是「弱」的（短、通用、HTML 片段、代码片段）
  * @param {string} kw
  */
 export function isWeakCmsKeyword(kw) {
   const k = String(kw ?? '').trim();
   if (k.length < 2) return true;
+
   const ascii = /^[\x20-\x7e]+$/.test(k);
-  if (!ascii) return false; // 中文关键词两个字符就够（宝塔、用友…）
+  if (!ascii) {
+    // 中文关键词：只有通用词算弱（宝塔 / 用友 这种专名算强）
+    return WEAK_CJK_SET.has(k);
+  }
+
   const lower = k.toLowerCase();
   if (WEAK_KEYWORD_SET.has(lower)) return true;
   if (lower.length < 5) return true;              // 短 ASCII 词基本都是噪声
   if (/^[<>=/"'.,;:()[\]{}\s-]/.test(k)) return true; // 以符号开头
   if (/["'=]/.test(k)) return true;               // HTML 属性碎片 name="generator"
   if (/\s/.test(k) && lower.length < 12) return true; // 短的多词短语 Powered by
+  if (/^[a-z]+$/.test(k) && k.length < 8) return true; // 纯小写单词（theme / redirect / login）
   return false;
 }
 

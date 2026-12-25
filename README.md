@@ -1,0 +1,83 @@
+# HuntLens
+
+按需注入的被动信息收集 + 指纹识别（Chrome / Edge，MV3，纯原生零构建）。
+
+点一下扩展图标才注入扫描，**不点不花任何性能**：没有 `content_scripts`，没有 `host_permissions`，没有常驻后台监听。
+
+## 它做什么
+
+一次点击，拿到当前页面的：
+
+- **接口**：`/api/...` 路径、完整 URL、域名、IP（来自页面 HTML、inline script、同站 JS 文本、`performance` 资源列表）
+- **敏感**：密钥（AKIA / LTAI / 32 位 hex…）、`user=` / `pass=` 类凭据字面量、手机号、邮箱、身份证、JWT、中文公司名
+- **指纹**：GodEyes CMS 指纹（13,839 条，body / title / header 关键词 + favicon hash） + Wappalyzer 技术栈（1,422 个技术，headers / cookies / html / js / scripts / meta / url 维度）
+- **资源**：JS / 文档 / 组件（jar war class dll…）/ 图片音视频 URL
+- **其它**：响应头、Cookie 名、各 iframe 的 URL、未授权 JS 列表
+
+## 安装
+
+1. 打开 `edge://extensions`（Chrome 是 `chrome://extensions`）
+2. 打开右上角「开发人员模式」
+3. 点「加载解压缩的扩展」→ 选 `D:\ctf\插件\HuntLens`
+
+## 使用
+
+- 打开要看的网页 → 点工具栏的 HuntLens 图标 → 自动扫描并出结果（或按 `Alt+Shift+S`，结果进 `chrome.storage.session`，下次打开 popup 直接看）
+- 同一页（不看 hash / query）再点图标 → 显示上次结果，不会重扫；页面换了会自动重扫
+- 单条点击 = 复制；每组标题栏「复制全部」；右上「导出」JSON / TXT
+- 页面上有跨域 JS 时，顶部提示「发现 N 个未授权 JS」→ 点「授权抓取」按 origin 申请权限（一次最多 5 个域），同意后自动重扫
+- 「设置」页：最大 JS 数（默认 30）、单文件大小上限（默认 2MB）、深一层递归（从已抓 JS 里再找一层 `.js`，默认关）、结果过滤黑名单（一行一个，存 `chrome.storage.local`，下次扫描生效）
+
+## 权限说明
+
+| 权限 | 为什么 |
+|------|--------|
+| `activeTab` | 点图标才拿到当前标签页的临时访问权（注入 + 读页面） |
+| `scripting` | 按需注入 `content/scanner.js`（`allFrames: true`，只读 DOM / `performance`） |
+| `storage` | `storage.session` 存每 tab 结果；`storage.local` 存设置 |
+| `cookies` | 读当前 URL 的 Cookie **名**（只用于指纹匹配与展示，不取 value） |
+| `optional_host_permissions: *://*/*` | 只在用户点「授权抓取」时按单个 origin 申请（跨域 JS 文本） |
+
+## 性能
+
+- 不点图标：零 content script、零常驻注入（扩展不会拖慢页面，这也是它存在的原因）
+- 一次扫描限额：≤30 个 JS、单 JS ≤2MB、并发 4、每个请求超时 5s、HTML 回传 ≤5,000,000 字符
+- CMS 指纹：11,431 个 body 关键词建 Aho–Corasick 自动机（索引在 SW 内存里建一次复用），扫描 500KB HTML 约 25ms、5MB 约 240ms
+- Wappalyzer 只用前 300KB HTML（指纹信号都在 head 附近）
+- 实测（Node 代理验收，`scripts/check-real-page.mjs`）：238KB 页面全流程匹配耗时 ~340ms（不含建索引）
+
+## 数据来源
+
+- `data/finger-cms.json`：由 `D:\ctf\插件\GodEyes-V0.2.0\finger.json` 精简而来（13,839 条：keyword 13,259 + faviconhash 580；`scripts/build-data.mjs` 生成）
+- `data/technologies.json`：由 `D:\ctf\webtool\ApolloScanner-master\Assets\wappalyzer\data\technologies.json` 精简而来（1,422 个技术）
+
+GodEyes 指纹库里有一批通用关键词（`js/app`、`body`、`Welcome`、`login`…），命中不代表真是那个 CMS。这类命中会被标成 **弱命中**，默认折叠在「指纹」页底部，不混进正式指纹。
+
+## 开发 / 测试
+
+```bash
+node --test "tests/*.test.mjs"        # 单测（Node 22+，无第三方依赖）
+node scripts/smoke-sw.mjs             # 假 chrome/DOM/fetch 跑一遍 service worker 全流程
+node scripts/bench-fingerprint.mjs 500000   # 指纹耗时基准
+node scripts/check-real-page.mjs https://example.com --js  # 真站抓取 + 提取 + 指纹（Node 代理验收）
+node scripts/build-data.mjs           # 重新生成 data/*.json（需要源文件在默认路径）
+```
+
+## 目录
+
+```
+manifest.json             MV3 清单（无 content_scripts / host_permissions）
+background/service-worker.js  消息路由（HL_GET / HL_SCAN）、注入、抓取、提取、指纹、storage.session
+content/scanner.js        被注入的扫描器（经典脚本，读 DOM / title / script src / meta / cookie 名 / performance 资源）
+shared/patterns.js        正则与黑名单（GodEyes 规则）+ isWeakCmsKeyword
+shared/classify.js        15 类提取 + 去重合并 + 公共 JS 库跳过
+shared/fingerprint.js     CMS（Aho–Corasick）+ Wappalyzer 匹配
+shared/mmh3.js            murmur3_32 + fofa 口径 favicon hash
+shared/js-plan.js         同源 / 同站判定 + 要抓哪些 JS
+shared/popup-logic.js     isSamePage + TXT 导出
+popup/                    popup UI（5 个 tab、复制、导出、设置、按 origin 授权）
+data/                     精简后的指纹数据（随扩展打包）
+scripts/                  数据构建、基准、冒烟、真站验收
+tests/                    node:test 单测
+docs/                     设计文档与实现计划
+```
