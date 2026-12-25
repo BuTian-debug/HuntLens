@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#60A5FA"/>
+      <stop offset="0.55" stop-color="#2563EB"/>
+      <stop offset="1" stop-color="#1E40AF"/>
+    </linearGradient>
+  </defs>
+  <!-- 放大镜手柄（先白描边，再蓝填充） -->
+  <line x1="336" y1="334" x2="428" y2="426" stroke="#FFFFFF" stroke-width="86" stroke-linecap="round"/>
+  <line x1="336" y1="334" x2="428" y2="426" stroke="#2563EB" stroke-width="58" stroke-linecap="round"/>
+  <!-- 镜片：白色描边 + 蓝色镜面 -->
+  <circle cx="228" cy="226" r="164" fill="#FFFFFF"/>
+  <circle cx="228" cy="226" r="150" fill="url(#g)"/>
+  <!-- 指纹纹线（同心弧 + 中心竖线） -->
+  <g fill="none" stroke="#FFFFFF" stroke-width="20" stroke-linecap="round">
+    <path d="M137.8 258.8 A 96 96 0 1 1 318.2 258.8"/>
+    <path d="M162.2 249.9 A 70 70 0 1 1 293.8 249.9"/>
+    <path d="M186.7 241.0 A 44 44 0 1 1 269.3 241.0"/>
+    <path d="M211.1 232.2 A 18 18 0 1 1 244.9 232.2"/>
+    <line x1="228" y1="238" x2="228" y2="286"/>
+  </g>
+</svg>

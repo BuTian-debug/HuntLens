@@ -90,6 +90,7 @@ shared/mmh3.js            murmur3_32 + fofa 口径 favicon hash
 shared/js-plan.js         同源 / 同站判定 + 要抓哪些 JS
 shared/popup-logic.js     isSamePage + TXT 导出
 popup/                    popup UI（5 个 tab、复制、导出、设置、按 origin 授权）
+icons/                    扩展图标（16/32/48/128 PNG，icon.svg / icon-16.svg 是源文件，放大镜 + 指纹）
 data/                     精简后的指纹数据（随扩展打包）
 scripts/                  数据构建、基准、冒烟、真站验收
 tests/                    node:test 单测

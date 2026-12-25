@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#60A5FA"/>
+      <stop offset="0.55" stop-color="#2563EB"/>
+      <stop offset="1" stop-color="#1E40AF"/>
+    </linearGradient>
+  </defs>
+  <!-- 16/32px 用的简化版：少纹线、粗线宽，缩到 16px 还认得出 -->
+  <line x1="336" y1="334" x2="428" y2="426" stroke="#FFFFFF" stroke-width="100" stroke-linecap="round"/>
+  <line x1="336" y1="334" x2="428" y2="426" stroke="#1D4ED8" stroke-width="66" stroke-linecap="round"/>
+  <circle cx="228" cy="226" r="172" fill="#FFFFFF"/>
+  <circle cx="228" cy="226" r="150" fill="url(#g)"/>
+  <g fill="none" stroke="#FFFFFF" stroke-linecap="round">
+    <path d="M141 266 A 100 100 0 1 1 315 266" stroke-width="34"/>
+    <path d="M186 244 A 54 54 0 1 1 270 244" stroke-width="34"/>
+  </g>
+  <circle cx="228" cy="238" r="19" fill="#FFFFFF"/>
+  <line x1="228" y1="252" x2="228" y2="290" stroke="#FFFFFF" stroke-width="30" stroke-linecap="round"/>
+</svg>

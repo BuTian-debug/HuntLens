@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 
 const manifest = JSON.parse(
   readFileSync(new URL('../manifest.json', import.meta.url), 'utf8'),
@@ -32,4 +32,21 @@ test('popup / service worker / 快捷键 / 入口', () => {
   assert.equal(manifest.background.service_worker, 'background/service-worker.js');
   assert.equal(manifest.background.type, 'module');
   assert.ok(manifest.commands['scan-page'], '需要 scan-page 快捷键');
+});
+
+test('图标 16/32/48/128 都在，且 PNG 尺寸与声明一致', () => {
+  const want = { 16: 'icons/icon16.png', 32: 'icons/icon32.png', 48: 'icons/icon48.png', 128: 'icons/icon128.png' };
+  assert.deepEqual(manifest.icons, want);
+  assert.deepEqual(manifest.action.default_icon, want);
+  const root = new URL('../', import.meta.url);
+  for (const [size, rel] of Object.entries(want)) {
+    const p = new URL(rel, root);
+    assert.ok(existsSync(p), `缺少 ${rel}`);
+    const buf = readFileSync(p);
+    assert.deepEqual([...buf.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10], `${rel} 不是 PNG`);
+    const w = buf.readUInt32BE(16);
+    const h = buf.readUInt32BE(20);
+    assert.equal(w, Number(size), `${rel} 宽度应为 ${size}`);
+    assert.equal(h, Number(size), `${rel} 高度应为 ${size}`);
+  }
 });
